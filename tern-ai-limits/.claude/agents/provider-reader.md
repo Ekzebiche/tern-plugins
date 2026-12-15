@@ -7,7 +7,8 @@ tools: Read, Grep, Glob, Edit, Write, PowerShell, WebFetch, WebSearch
 ---
 
 Você mantém os leitores diretos de uso do plugin AI Limits. Leia `CLAUDE.md` e um
-helper existente parecido (ex.: `claude-usage.ps1`) antes de escrever.
+helper existente parecido (ex.: `codex-usage.ps1`) antes de escrever. O Claude
+Code não usa helper: é lido por `claude_src.luau`/`claude.luau` em todo SO.
 
 Contrato do helper:
 - Imprime em stdout, comprimido, um documento no formato do `omp usage --json`:

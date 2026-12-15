@@ -17,6 +17,7 @@ local CORNERS = core.CORNERS
 local mode = core.mode
 local side = core.side
 local width = core.width
+local height = core.height
 local corner = core.corner
 local panel = core.panel
 local neighbour = core.neighbour
@@ -51,7 +52,7 @@ function M.mode(cx: WindowCx)
 			local lcx = later :: WindowCx
 			tern.kv.set("mode", choice.id)
 			tern.kv.set("open", nil)
-			if choice.id == "column" or choice.id == "pip" then
+			if choice.id == "free" or choice.id == "column" or choice.id == "pip" then
 				show(lcx, false)
 			else
 				hide(lcx)
@@ -63,17 +64,38 @@ function M.side(cx: WindowCx)
 	local items: { PickItem } = {
 		{ label = t("Right", "Direita"), id = "right", current = side() == "right", icon = "dock-right" },
 		{ label = t("Left", "Esquerda"), id = "left", current = side() == "left", icon = "dock-left" },
+		{
+			label = t("Bottom (cards and bars in a row)", "Embaixo (cartões e barras em linha)"),
+			id = "bottom",
+			current = side() == "down",
+			icon = "dock-down",
+		},
 	}
-	cx:pick({ items = items, placeholder = t("Limits column side", "Lado da coluna de limites"), icon = "columns" })
+	cx:pick({ items = items, placeholder = t("Limits panel side", "Lado do painel de limites"), icon = "columns" })
 		:next(function(choice, _err, later)
 			if choice and later then
 				tern.kv.set("side", choice.id)
+				start_width()
 				safe_ensure(later :: WindowCx)
 			end
 		end)
 end
 
 function M.width(cx: WindowCx)
+	-- At the bottom the panel is a strip: its size is a height.
+	if side() == "down" then
+		cx:prompt({ value = tostring(height()), placeholder = t("Strip height in rows (4 to 40)", "Altura da faixa em linhas (4 a 40)"), icon = "rows" })
+			:next(function(text, _err, later)
+				local n = tonumber(text)
+				if n == nil or later == nil then
+					return
+				end
+				tern.kv.set("height", math.clamp(math.floor(n), 4, 40))
+				start_width()
+				safe_ensure(later :: WindowCx)
+			end)
+		return
+	end
 	cx:prompt({ value = tostring(width()), placeholder = t("Width in columns (20 to 120)", "Largura em colunas (20 a 120)"), icon = "columns" })
 		:next(function(text, _err, later)
 			local n = tonumber(text)
@@ -181,15 +203,15 @@ end
 local POLLS = { 1, 2, 5, 10, 15, 30 }
 
 function M.poll(cx: WindowCx)
-	local now = tonumber(tern.kv.get("poll_minutes")) or 5
+	local now = tonumber(tern.kv.get("poll_minutes")) or 1
 	local items: { PickItem } = {}
 	for _, m in POLLS do
 		local label = if m == 1 then t("Every minute", "A cada minuto") else t("Every ", "A cada ") .. m .. t(" minutes", " minutos")
-		table.insert(items, { label = label .. (if m == 5 then t(" (default)", " (padrão)") else ""), id = tostring(m), current = m == now })
+		table.insert(items, { label = label .. (if m == 1 then t(" (default)", " (padrão)") else ""), id = tostring(m), current = m == now })
 	end
-	cx:pick({ items = items, placeholder = t("Refresh usage…", "Atualizar o uso…"), icon = "clock" }):next(function(choice, _err, _later)
+	cx:pick({ items = items, placeholder = t("While an AI tool works, refresh usage…", "Enquanto uma ferramenta de IA trabalha, atualizar o uso…"), icon = "clock" }):next(function(choice, _err, _later)
 		if choice then
-			tern.kv.set("poll_minutes", if choice.id == "5" then nil else tonumber(choice.id))
+			tern.kv.set("poll_minutes", if choice.id == "1" then nil else tonumber(choice.id))
 		end
 	end)
 end
@@ -306,8 +328,8 @@ local SETTINGS: { { id: string, label: string, icon: string } } = {
 	{ id = "sources", label = t("Where limits come from (with or without omp)", "De onde vêm os limites (com ou sem omp)"), icon = "plug" },
 	{ id = "keys", label = t("API keys (Factory, OpenCode Go, Command Code)", "Chaves de API (Factory, OpenCode Go, Command Code)"), icon = "key" },
 	{ id = "alerts", label = t("Limit alerts", "Avisos de limite"), icon = "bell" },
-	{ id = "side", label = t("Column side", "Lado da coluna"), icon = "columns" },
-	{ id = "width", label = t("Column width", "Largura da coluna"), icon = "columns" },
+	{ id = "side", label = t("Panel side (right, left, bottom)", "Lado do painel (direita, esquerda, embaixo)"), icon = "columns" },
+	{ id = "width", label = t("Panel size (column width, strip height)", "Tamanho do painel (largura da coluna, altura da faixa)"), icon = "columns" },
 	{ id = "pip_show", label = t("Floating card content", "Conteúdo do cartão flutuante"), icon = "pip" },
 	{ id = "corner", label = t("Floating card corner", "Canto do cartão flutuante"), icon = "pip" },
 	{ id = "refresh", label = t("Refresh now", "Atualizar agora"), icon = "redo" },

@@ -126,6 +126,33 @@ local function tree_key(tree: TabTree): string
 	return "(" .. (tree.split or "") .. " " .. (if a then tree_key(a) else "") .. " " .. (if b then tree_key(b) else "") .. ")"
 end
 
+-- The column (or strip) changed size while the tab's panes stayed the same:
+-- the user dragged its divider. That size becomes the one to keep, so the
+-- next move does not shrink it back.
+local function adopt_size()
+	if S.width_due ~= nil then
+		return
+	end
+	local report = tern.kv.get("panel_size")
+	if type(report) ~= "table" then
+		return
+	end
+	local down = side() == "down"
+	local have = tonumber(if down then report.rows else report.cols)
+	if have == nil then
+		return
+	end
+	local want = if down then P.height() else P.width()
+	if math.abs((have :: number) - want) <= 1 then
+		return
+	end
+	if down then
+		tern.kv.set("height", math.clamp(have :: number, 4, 40))
+	else
+		tern.kv.set("width", math.clamp(have :: number, 20, 120))
+	end
+end
+
 local function watch_tree(cx: WindowCx, tab: number)
 	local layout = cx.session:layout(tab)
 	if layout == nil then
@@ -136,6 +163,8 @@ local function watch_tree(cx: WindowCx, tab: number)
 	trees_seen[tab] = key
 	if seen ~= nil and seen ~= key and S.width_due == nil then
 		start_width()
+	elseif seen == key then
+		adopt_size()
 	end
 end
 
@@ -160,7 +189,7 @@ local function ensure(cx: WindowCx)
 	end
 	-- The pane header's float and dock buttons pick the mode, so the next
 	-- placement does not undo them.
-	if info and not info.parked and not unparked and S.was_floating ~= nil and m ~= "off" and is_open() then
+	if info and not info.parked and not unparked and S.was_floating ~= nil and m ~= "off" and m ~= "free" and is_open() then
 		local floating = info.floating == true
 		if floating ~= S.was_floating and floating ~= (m == "pip") then
 			m = if floating then "pip" else "column"
@@ -190,6 +219,13 @@ local function ensure(cx: WindowCx)
 			return
 		end
 		show(cx, false)
+		return
+	end
+	-- A free block stays wherever the user put it, at the size they gave it.
+	if m == "free" then
+		if info.parked then
+			place(cx, info, nil, nil, false)
+		end
 		return
 	end
 	local tab = active_tab(cx)
@@ -298,6 +334,7 @@ M.CORNERS = P.CORNERS
 M.mode = mode
 M.side = side
 M.width = P.width
+M.height = P.height
 M.corner = corner
 M.panel = panel
 M.neighbour = neighbour

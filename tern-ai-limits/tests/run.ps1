@@ -1,4 +1,5 @@
-# Runs tests/cases.luau against model.luau and prefs.luau with the Luau CLI
+# Runs tests/cases.luau and tests/claude_cases.luau against model.luau,
+# prefs.luau, history.luau and claude.luau with the Luau CLI
 # (https://github.com/luau-lang/luau/releases). Pass its path, or put luau.exe
 # on PATH:  powershell -File tests\run.ps1 [-Luau C:\path\luau.exe]
 param([string]$Luau = 'luau')
@@ -33,7 +34,15 @@ end)()
 local history = (function()
 $(Body 'history.luau')
 end)()
+local claude = (function()
+$(Body 'claude.luau')
+end)()
 $(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'cases.luau') -Raw)
+$(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'claude_cases.luau') -Raw)
+print(string.format("%d checks, %d failed", count, failures))
+if failures > 0 then
+	error("tests failed")
+end
 "@
 $out = Join-Path $env:TEMP 'ai-limits-tests.luau'
 # UTF-8 without a BOM: Luau rejects one.

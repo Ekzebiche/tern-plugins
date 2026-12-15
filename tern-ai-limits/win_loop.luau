@@ -46,12 +46,17 @@ local function loop(cx: WindowCx?)
 		tern.kv.set("window_beat", (if type(beat) == "number" then beat else 0) + 1)
 	end
 	alerts.reload_summary()
+	if alerts.reload_sessions() then
+		tern.chrome.refresh()
+	end
 	if cx then
 		-- Placement reads kv and walks the layout: its own budget, apart from
 		-- the beat and the summary check above.
 		tern.timer(0, function(later: WindowCx?)
 			if later then
 				core.tick(later :: WindowCx)
+				alerts.note_focus(later :: WindowCx)
+				alerts.note_activity(later :: WindowCx)
 			end
 		end)
 	end

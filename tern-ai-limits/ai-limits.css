@@ -568,6 +568,224 @@
 	.ail-line[data-eta='true'] .ail-line-reset { color: var(--warn); font-weight: 600; }
 }
 
+/* Bars (view.luau bar, bar_row): every measure is a bar under its name and
+   numbers, one block under another. data-heat is the fill in tenths; the
+   color runs from --ok through --warn to --bad as it grows. */
+.ail-root {
+	[data-heat='0'] { --ail-heat: var(--ok); }
+	[data-heat='1'] { --ail-heat: color-mix(in oklch, var(--warn) 20%, var(--ok)); }
+	[data-heat='2'] { --ail-heat: color-mix(in oklch, var(--warn) 40%, var(--ok)); }
+	[data-heat='3'] { --ail-heat: color-mix(in oklch, var(--warn) 60%, var(--ok)); }
+	[data-heat='4'] { --ail-heat: color-mix(in oklch, var(--warn) 80%, var(--ok)); }
+	[data-heat='5'] { --ail-heat: var(--warn); }
+	[data-heat='6'] { --ail-heat: color-mix(in oklch, var(--bad) 20%, var(--warn)); }
+	[data-heat='7'] { --ail-heat: color-mix(in oklch, var(--bad) 40%, var(--warn)); }
+	[data-heat='8'] { --ail-heat: color-mix(in oklch, var(--bad) 60%, var(--warn)); }
+	[data-heat='9'] { --ail-heat: color-mix(in oklch, var(--bad) 80%, var(--warn)); }
+	[data-heat='10'] { --ail-heat: var(--bad); }
+	.ail-bar {
+		display: flex;
+		align-items: center;
+		flex: 1 1 60px;
+		min-width: 40px;
+	}
+	.ail-bar .sf-meter { flex: 1 1 auto; width: 100%; }
+	.ail-bar .sf-mt-fill { background: var(--ail-heat); }
+	/* In a block the bar spans the width; flex-basis would set its height. */
+	.ail-row > .ail-bar { flex: none; width: 100%; }
+	.ail-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.ail-rows[data-density='lines'] { gap: 4px; }
+	.ail-row {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+	.ail-row-head {
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+		font-size: 11px;
+		line-height: 16px;
+	}
+	.ail-row-name {
+		flex: none;
+		color: var(--t2);
+	}
+	.ail-row-note {
+		flex: 1 1 auto;
+		min-width: 0;
+		text-align: right;
+		color: var(--t3);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.ail-row-val {
+		flex: none;
+		min-width: 34px;
+		text-align: right;
+		font-weight: 600;
+		color: var(--t1);
+		font-variant-numeric: tabular-nums;
+	}
+	/* Session tokens: input and output, the line split in two halves. */
+	.ail-row.ail-io {
+		flex-direction: row;
+		align-items: baseline;
+		gap: 0;
+		font-size: 11px;
+		line-height: 16px;
+	}
+	.ail-io-half {
+		flex: 1 1 0;
+		min-width: 0;
+		display: flex;
+		align-items: baseline;
+		gap: 6px;
+	}
+	.ail-io-half + .ail-io-half {
+		margin-left: 10px;
+		padding-left: 10px;
+		border-left: 1px solid var(--l2);
+	}
+	.ail-io-name { color: var(--t2); }
+	.ail-io-val {
+		margin-left: auto;
+		font-weight: 600;
+		color: var(--t1);
+		font-variant-numeric: tabular-nums;
+	}
+	.ail-row[data-heat='7'] .ail-row-val,
+	.ail-row[data-heat='8'] .ail-row-val { color: var(--warn); }
+	.ail-row[data-heat='9'] .ail-row-val,
+	.ail-row[data-heat='10'] .ail-row-val { color: var(--bad); }
+	.ail-front + .ail-accts { margin-top: 8px; }
+	/* One-line rows (another account, a floating card's summary, another
+	   session): the name keeps to its text and the bar takes the rest of
+	   the line, however wide the panel is. */
+	.ail-acct .ail-bar,
+	.ail-sum .ail-bar,
+	.ail-sess .ail-bar { flex: 1 1 48px; }
+	.ail-acct .ail-acct-name,
+	.ail-sum .ail-sum-name,
+	.ail-sess .ail-sess-name { flex: 0 1 auto; max-width: 50%; }
+
+	/* Other Claude Code sessions in the Context block, one line each. */
+	.ail-ctx-card .ail-rows + .ail-sess-rows {
+		margin-top: 8px;
+		padding-top: 6px;
+		border-top: 1px solid var(--l1);
+	}
+	.ail-sess-rows {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+	}
+	.ail-sess {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 11px;
+		line-height: 18px;
+	}
+	.ail-sess-name {
+		flex: 1 1 auto;
+		min-width: 0;
+		color: var(--t2);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.ail-sess[data-busy='true'] .ail-sess-name { color: var(--t1); font-weight: 600; }
+	.ail-sess-who {
+		flex: none;
+		max-width: 72px;
+		color: var(--t3);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.ail-sess-pct {
+		width: 32px;
+		text-align: right;
+		font-weight: 600;
+		color: var(--t1);
+		font-variant-numeric: tabular-nums;
+	}
+	.ail-sess-cache {
+		width: 40px;
+		text-align: right;
+		color: var(--t3);
+		font-variant-numeric: tabular-nums;
+	}
+}
+
+/* A wide, short panel (host.luau cards_opts sets opts.strip by the block's
+   size, wherever it stands): cards side by side, filling the width, and the
+   bars of each card in a row, stretching with it. */
+.ail-root.ail-strip {
+	padding-right: 0;
+	.ail-grid {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.ail-card {
+		flex: 1 1 300px;
+		gap: 6px;
+		padding: 8px 12px 10px;
+	}
+	.ail-rows {
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 6px 16px;
+	}
+	.ail-row {
+		flex: 1 1 120px;
+		min-width: 0;
+	}
+	.ail-sess-rows {
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 2px 16px;
+	}
+	.ail-sess { flex: 1 1 220px; min-width: 0; }
+	.ail-accts {
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 2px 16px;
+		padding-top: 4px;
+	}
+	.ail-acct { flex: 1 1 240px; width: auto; margin: 0; }
+	.ail-ctx-card .ail-rows + .ail-sess-rows {
+		margin-top: 2px;
+		padding-top: 4px;
+	}
+	.ail-spark { display: none; }
+}
+
+/* Widgets in the widget bar (window.luau): the tone is the fill in tenths,
+   colored as the bars above. */
+#widgetbar .wg[data-plugin='ai-limits'] {
+	&[data-tone='h0'] { --ail-heat: var(--ok); }
+	&[data-tone='h1'] { --ail-heat: color-mix(in oklch, var(--warn) 20%, var(--ok)); }
+	&[data-tone='h2'] { --ail-heat: color-mix(in oklch, var(--warn) 40%, var(--ok)); }
+	&[data-tone='h3'] { --ail-heat: color-mix(in oklch, var(--warn) 60%, var(--ok)); }
+	&[data-tone='h4'] { --ail-heat: color-mix(in oklch, var(--warn) 80%, var(--ok)); }
+	&[data-tone='h5'] { --ail-heat: var(--warn); }
+	&[data-tone='h6'] { --ail-heat: color-mix(in oklch, var(--bad) 20%, var(--warn)); }
+	&[data-tone='h7'] { --ail-heat: color-mix(in oklch, var(--bad) 40%, var(--warn)); }
+	&[data-tone='h8'] { --ail-heat: color-mix(in oklch, var(--bad) 60%, var(--warn)); }
+	&[data-tone='h9'] { --ail-heat: color-mix(in oklch, var(--bad) 80%, var(--warn)); }
+	&[data-tone='h10'] { --ail-heat: var(--bad); }
+	.wg-fill { background: var(--ail-heat, var(--accent)); }
+}
+
 /* The one rule outside .ail-root. Tern tilts a resting PiP card in 3D
    (an inline matrix3d), and the resampling blurs its text. Plugin sheets
    have no :has(), so this flattens every resting card, not only ours. */

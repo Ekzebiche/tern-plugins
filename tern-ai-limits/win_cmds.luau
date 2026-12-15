@@ -40,6 +40,22 @@ function M.peek(cx: WindowCx)
 	require("./win_alerts").peek(cx, core().open_dashboard)
 end
 
+-- Shows or hides the Claude Code sessions card and status segment. The host
+-- half draws again when `prefs_at` moves.
+function M.sessions(cx: WindowCx)
+	local off = tern.kv.get("sessions_off") ~= true
+	tern.kv.set("sessions_off", if off then true else nil)
+	tern.kv.set("prefs_at", tern.now())
+	local alerts = require("./win_alerts")
+	alerts.forget_sessions()
+	alerts.reload_sessions()
+	tern.chrome.refresh()
+	local t = alerts.t
+	cx:toast("info", if off
+		then t("Claude Code sessions hidden", "Sessões do Claude Code ocultas")
+		else t("Claude Code sessions shown", "Sessões do Claude Code visíveis"))
+end
+
 for _, id in { "configure", "refresh", "mode", "side", "width", "corner", "pip_show", "status", "poll", "sources", "keys", "alerts", "lang" } do
 	M[id] = function(cx: WindowCx)
 		settings()[id](cx)

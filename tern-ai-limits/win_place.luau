@@ -14,16 +14,19 @@ local M = {}
 local KIND = "ai-limits.cards"
 local DASH = "ai-limits.dashboard"
 local DEFAULT_WIDTH = 34
+-- The bottom strip's height in rows: a card's head and one line of bars.
+local DEFAULT_HEIGHT = 9
 
-type Mode = "column" | "drawer" | "pip" | "off"
+type Mode = "free" | "column" | "drawer" | "pip" | "off"
 
 local MODES: { [string]: string } = {
+	free = t("Free block (drag and size it like any pane)", "Bloco livre (arraste e redimensione como qualquer painel)"),
 	column = t("Fixed column (always open)", "Coluna fixa (sempre aberta)"),
 	drawer = t("Drawer (opens and closes on the shortcut)", "Gaveta (abre e fecha no atalho)"),
 	pip = t("Floating card", "Cartão flutuante"),
 	off = t("Off (status bar only)", "Desligado (só barra de status)"),
 }
-local MODE_ORDER = { "column", "drawer", "pip", "off" }
+local MODE_ORDER = { "free", "column", "drawer", "pip", "off" }
 local CORNERS: { [string]: string } = {
 	tl = t("top left", "superior esquerdo"),
 	tr = t("top right", "superior direito"),
@@ -55,17 +58,24 @@ local function mode(): Mode
 	if type(m) == "string" and MODES[m] then
 		return m :: Mode
 	end
-	return "column"
+	return "free"
 end
 
+-- kv `side`: "right" (default), "left" or "bottom" (a strip under the tab).
 local function side(): Dir
-	local s: Dir = if tern.kv.get("side") == "left" then "left" else "right"
+	local v = tern.kv.get("side")
+	local s: Dir = if v == "left" then "left" elseif v == "bottom" then "down" else "right"
 	return s
 end
 
 local function width(): number
 	local w = tonumber(tern.kv.get("width"))
 	return if w and w >= 20 and w <= 120 then w else DEFAULT_WIDTH
+end
+
+local function height(): number
+	local h = tonumber(tern.kv.get("height"))
+	return if h and h >= 4 and h <= 40 then h else DEFAULT_HEIGHT
 end
 
 local function corner(): Corner
@@ -150,7 +160,10 @@ local function active_tab(cx: WindowCx): number?
 end
 
 -- The leaf at the panel's edge of `tab`: the right- (or left-) most branch of
--- side-by-side splits, the top branch of stacked ones.
+-- side-by-side splits, the top branch of stacked ones; for the bottom strip,
+-- the bottom branch of stacked ones and the left branch of side-by-side ones.
+-- Tern splits leaves only, so a strip spans the whole tab only when the
+-- tab's outer split is a stacked one (or it has one pane).
 local function edge_leaf(cx: WindowCx, tab: number, s: Dir, exclude: number?): number?
 	local layout = cx.session:layout(tab)
 	if layout == nil then
@@ -161,7 +174,7 @@ local function edge_leaf(cx: WindowCx, tab: number, s: Dir, exclude: number?): n
 			return if t.pane == exclude then nil else t.pane
 		end
 		local first, second = t[1], t[2]
-		if t.split == "right" and s == "right" then
+		if (t.split == "right" and s == "right") or (t.split == "down" and s == "down") then
 			first, second = second, first
 		end
 		local found = if first then walk(first) else nil
@@ -218,20 +231,22 @@ local function fix_width(cx: WindowCx): boolean
 	if type(report) ~= "table" or report.seq ~= S.width_due then
 		return true
 	end
-	local cols = tonumber(report.cols)
-	if cols == nil then
+	-- The bottom strip is sized by its height, the column by its width.
+	local s = side()
+	local have = tonumber(if s == "down" then report.rows else report.cols)
+	if have == nil then
 		return true
 	end
-	local want = width()
-	if math.abs(cols - want) <= 1 then
+	local want = if s == "down" then height() else width()
+	if math.abs(have - want) <= 1 then
 		S.width_due = nil
 		return false
 	end
-	local key = tostring(report.seq) .. ":" .. tostring(cols)
+	local key = tostring(report.seq) .. ":" .. tostring(have)
 	if resized_from ~= key then
 		resized_from = key
-		local inward: Dir = if side() == "right" then "left" else "right"
-		cx.layout:resize(info.pane, inward, want - cols)
+		local inward: Dir = if s == "right" then "left" elseif s == "down" then "up" else "right"
+		cx.layout:resize(info.pane, inward, want - have)
 	end
 	return true
 end
@@ -304,8 +319,23 @@ local function place_pip(cx: WindowCx, info: PaneInfo, tab: number?, keep: numbe
 	refocus(cx, pane, keep)
 end
 
+-- "free": the user moves and sizes the panel like any pane, so it is only
+-- dealt back when parked, and brought into the active tab when shown on
+-- purpose (the toggle, the show command).
+local function place_free(cx: WindowCx, info: PaneInfo, tab: number?, keep: number?)
+	local pane = info.pane
+	if info.parked then
+		cx.layout:unpark(pane, { focus = false })
+	elseif tab ~= nil and info.tab ~= tab then
+		cx.layout:move_to_tab(pane, tab, { focus = false })
+	end
+	refocus(cx, pane, keep)
+end
+
 local function place(cx: WindowCx, info: PaneInfo, tab: number?, keep: number?, focus_panel: boolean)
-	if mode() == "pip" then
+	if mode() == "free" then
+		place_free(cx, info, tab, if focus_panel then nil else keep)
+	elseif mode() == "pip" then
 		place_pip(cx, info, tab, if focus_panel then nil else keep)
 	else
 		place_column(cx, info, tab, if focus_panel then nil else keep)
@@ -326,6 +356,7 @@ M.t = t
 M.mode = mode
 M.side = side
 M.width = width
+M.height = height
 M.corner = corner
 M.is_open = is_open
 M.find_kind = find_kind

@@ -1,6 +1,7 @@
 --!strict
--- AI Limits, window half. The side panel (block `cards`) shows in one of four
--- modes: a fixed column at the edge of the active tab ("column"), the same
+-- AI Limits, window half. The side panel (block `cards`) shows in one of five
+-- modes: a block the user drags and sizes like any pane ("free", the
+-- default), a fixed column at the edge of the active tab ("column"), the same
 -- column opened and closed by a key ("drawer"), a floating card ("pip"), or
 -- not at all ("off"). It follows you across tabs. This half also opens the
 -- "Limites" tab, the palette peek, the status line and window title
@@ -34,12 +35,12 @@ local alerts: any = nil
 -- the plugin, as it does when the loop stops.
 local busy: { [string]: boolean } = {}
 
-tern.chrome.status(function(_pane: StatusPaneInfo): { StatusSegment }?
+tern.chrome.status(function(pane: StatusPaneInfo): { StatusSegment }?
 	if alerts == nil then
 		return nil
 	end
 	busy.status = true
-	local segments = alerts.status()
+	local segments = alerts.status(pane)
 	busy.status = nil
 	return segments
 end)
@@ -54,6 +55,40 @@ tern.chrome.window_title(function(win: WindowInfo): string?
 	return title
 end)
 
+-- Widgets for the widget bar along the window's foot, one bar each: the
+-- focused Claude Code session's context and cache, and the limit windows of
+-- the account in front. Tern only offers them; the user places them
+-- (palette › Edit widgets…). What each shows is in win_alerts.
+local WIDGETS: { { string } } = {
+	{ "context", "app-claude", t("AI Limits: context", "Limites de IA: contexto"), t("How full the focused Claude Code session's context is", "Quanto do contexto da sessão do Claude Code em foco está usado") },
+	{ "cache", "timer", t("AI Limits: prompt cache", "Limites de IA: cache do prompt"), t("How long the focused Claude Code session's prompt cache stays warm", "Por quanto tempo o cache do prompt da sessão em foco fica quente") },
+	{ "limit-1", "gauge", t("AI Limits: 1st limit (5h)", "Limites de IA: 1º limite (5h)"), t("The first limit window of the account in front", "A primeira janela de limite da conta em destaque") },
+	{ "limit-2", "gauge", t("AI Limits: 2nd limit (7d)", "Limites de IA: 2º limite (7d)"), t("The second limit window of the account in front", "A segunda janela de limite da conta em destaque") },
+	{ "limit-3", "gauge", t("AI Limits: 3rd limit (model 7d)", "Limites de IA: 3º limite (modelo 7d)"), t("The third limit window of the account in front", "A terceira janela de limite da conta em destaque") },
+	{ "limit-4", "gauge", t("AI Limits: 4th limit", "Limites de IA: 4º limite"), t("The fourth limit window of the account in front", "A quarta janela de limite da conta em destaque") },
+}
+
+if tern.chrome.widget then
+	for _, w in WIDGETS do
+		local id = w[1]
+		tern.chrome.widget(id, {
+			name = w[3],
+			description = w[4],
+			icon = w[2],
+			styles = { "bar", "ring", "text" },
+			render = function(pane: StatusPaneInfo?): WidgetView?
+				if alerts == nil then
+					return nil
+				end
+				busy["widget " .. id] = true
+				local out = alerts.widget(id, pane)
+				busy["widget " .. id] = nil
+				return out
+			end,
+		})
+	end
+end
+
 -- Commands: id, icon, title. What each does is in win_cmds.
 
 local COMMANDS: { { string } } = {
@@ -65,8 +100,8 @@ local COMMANDS: { { string } } = {
 	{ "configure", "sliders", t("AI Limits: settings…", "Limites de IA: configurar…") },
 	{ "refresh", "redo", t("AI Limits: refresh now", "Limites de IA: atualizar agora") },
 	{ "mode", "sidebar", t("AI Limits: panel mode", "Limites de IA: modo do painel") },
-	{ "side", "columns", t("AI Limits: column side", "Limites de IA: lado da coluna") },
-	{ "width", "columns", t("AI Limits: column width", "Limites de IA: largura da coluna") },
+	{ "side", "columns", t("AI Limits: panel side (right, left, bottom)", "Limites de IA: lado do painel (direita, esquerda, embaixo)") },
+	{ "width", "columns", t("AI Limits: panel size (column width, strip height)", "Limites de IA: tamanho do painel (largura da coluna, altura da faixa)") },
 	{ "corner", "pip", t("AI Limits: floating card corner", "Limites de IA: canto do cartão flutuante") },
 	{ "pip_show", "pip", t("AI Limits: floating card content", "Limites de IA: conteúdo do cartão flutuante") },
 	{ "providers", "eye", t("AI Limits: choose providers", "Limites de IA: escolher providers") },
@@ -79,6 +114,7 @@ local COMMANDS: { { string } } = {
 	{ "sources", "plug", t("AI Limits: where limits come from", "Limites de IA: de onde vêm os limites") },
 	{ "keys", "key", t("AI Limits: API keys", "Limites de IA: chaves de API") },
 	{ "alerts", "bell", t("AI Limits: limit alerts", "Limites de IA: avisos de limite") },
+	{ "sessions", "timer", t("AI Limits: show/hide Claude Code sessions", "Limites de IA: mostrar/ocultar sessões do Claude Code") },
 	{ "lang", "globe", t("AI Limits: language", "Limites de IA: idioma") },
 }
 
@@ -108,6 +144,11 @@ tern.bind(ctrl .. "+alt+shift+y", "plugin.ai-limits.peek")
 local function ensure(_ev: any, cx: WindowCx)
 	if core then
 		core.safe_ensure(cx)
+	end
+	if alerts then
+		busy.focus = true
+		alerts.note_focus(cx)
+		busy.focus = nil
 	end
 end
 
@@ -162,3 +203,4 @@ local function boot(i: number)
 	end)
 end
 boot(1)
+

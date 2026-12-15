@@ -1,4 +1,5 @@
--- Fixture tests for model.luau and prefs.luau. Run tests/run.ps1: plain Luau
+-- Fixture tests for model.luau and prefs.luau. Run tests/run.sh (Linux,
+-- macOS) or tests/run.ps1 (Windows): plain Luau
 -- has no way to give a required module the `tern` global, so the script
 -- bundles both modules after a stub and runs this file in the same chunk,
 -- where `model`, `prefs` and `store` already exist.
@@ -241,7 +242,5 @@ do
 	check("unknown id", prefs.move({}, shown, "z", 1) == nil)
 end
 
-print(string.format("%d checks, %d failed", count, failures))
-if failures > 0 then
-	error("tests failed")
-end
+-- The summary is the bundle's last lines (tests/run.sh, tests/run.ps1), after
+-- claude_cases.luau.

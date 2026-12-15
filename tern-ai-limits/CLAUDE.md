@@ -31,6 +31,18 @@ Dois "halves" que só conversam por `tern.kv`:
   principal), e no primeiro uso `win_settings` e `win_filters` (pickers).
   Nunca busca dados:
   só lê o kv.
+- **Claude Code** (`claude_src.luau` + `claude.luau`, todo SO): cada diretório
+  de config (`~/.claude`, `~/.claude-*`, `CLAUDE_CONFIG_DIR` de `.envrc` nas
+  pastas dos painéis e acima, kv `claude_dirs`) é um login. Lê `.credentials.json`
+  (só leitura) e chama `api.anthropic.com/api/oauth/usage` com `tern.fetch`.
+  Sessões vivas: `<dir>/sessions/<pid>.json` (vivo por `/proc/<pid>/stat` no
+  Linux) e o fim do transcript (`tail -c`) dão contexto e validade do cache do
+  prompt; publica em kv `claude_sessions` para a barra de status. A status
+  line do Claude Code (`statusline-tern.sh` → `<dir>/tern-statusline.json`)
+  dá 5h/semana e o fim do cache sem request; a API fica para Fable (a cada
+  5 min). O host só lê uso enquanto algo trabalha (sessão `busy` ou kv
+  `llm_busy` da janela), a cada `poll_minutes` (padrão 1); parado, não lê.
+  `claude.luau` é puro (sem `tern`) e tem testes em `tests/claude_cases.luau`.
 - **Helpers** `*-usage.ps1`: imprimem um documento no formato do
   `omp usage --json` (`reports`, `disabledCredentials`, `generatedAt`).
   `cursor`/`grok` são "lentos" (polling mais espaçado). `keys-usage.ps1` cobre
@@ -64,7 +76,8 @@ Dois "halves" que só conversam por `tern.kv`:
 
 ## Verificação
 
-- Testes: `powershell -File tests\run.ps1 [-Luau C:\caminho\luau.exe]`.
+- Testes: `powershell -File tests\run.ps1 [-Luau C:\caminho\luau.exe]` no
+  Windows, `tests/run.sh [/caminho/luau]` no Linux/macOS.
   Cobrem `model`, `prefs` e `history` com stub de `tern`. Precisa do CLI `luau`
   (https://github.com/luau-lang/luau/releases); nesta máquina está em
   `C:\tools\luau\luau.exe` (0.743, fora do PATH): `-Luau C:\tools\luau\luau.exe`.

@@ -10,6 +10,7 @@ local function t(en: string, pt: string): string
 end
 
 local model = require("./model")
+local claude = require("./claude")
 local ui = tern.ui
 local el = ui.el
 
@@ -33,6 +34,9 @@ export type Opts = {
 	featured: { [string]: string }?, -- provider id → account key the user put in front
 	stale_ms: number?, -- data older than this reads as old (two missed polls)
 	glance: boolean?, -- a resting floating card: no bottom bar, it cannot be clicked
+	sessions: { any }?, -- live Claude Code sessions (claude_src.luau), nil when hidden
+	focus: any?, -- the focused tab's Claude login: { label, key?, email?, cause? }
+	strip: boolean?, -- a wide, short panel (the bottom strip): cards and their bars in a row
 }
 
 
@@ -56,8 +60,40 @@ local function who(email: string?, redact: boolean): string
 	return if redact then model.redact(email) else email
 end
 
-local function ring(used: number, level: string, size: string): Node
-	return ui.node("meter", { value = used, style = "ring", size = size, tone = ring_tone(level) })
+-- How far along green → yellow → red a fill sits, in tenths: ai-limits.css
+-- colors each step with color-mix, so a bar warms as it fills.
+local function heat(fraction: number): string
+	return tostring(math.clamp(math.floor(fraction * 10 + 0.5), 0, 10))
+end
+
+-- A bar `value` long, colored by `warmth` (its fill, unless the bar shows
+-- what is left, like the cache's time).
+local function bar(value: number, warmth: number, size: string): Node
+	return el("div", { class = "ail-bar", attrs = { ["data-heat"] = heat(warmth), ["data-size"] = size } }, {
+		ui.node("meter", { value = math.clamp(value, 0, 1), style = "bar", size = size }),
+	})
+end
+
+-- The small bar of a summary or account row; the name is kept from the
+-- rings it replaced.
+local function ring(used: number, _level: string, _size: string): Node
+	return bar(used, used, "sm")
+end
+
+-- One measure as a block: its name and numbers on a line, the bar under them.
+local function bar_row(key: string, name: string, value: number, warmth: number, text: string, note: string?, title: string?, extra: Node?): Node
+	local kids: { Node } = {
+		el("div", { class = "ail-row-head" }, {
+			el("span", { class = "ail-row-name", text = name }),
+			el("span", { class = "ail-row-note", text = note or "" }),
+			el("span", { class = "ail-row-val", text = text }),
+		}),
+		bar(value, warmth, "md"),
+	}
+	if extra then
+		table.insert(kids, extra)
+	end
+	return el("div", { class = "ail-row", key = key, title = title, attrs = { ["data-heat"] = heat(warmth) } }, kids)
 end
 
 -- A window's length as shown: "plano" is also an id, kept as is in data.
@@ -65,12 +101,30 @@ local function short_of(w: model.Window): string
 	return if w.short == "plano" then t("plan", "plano") else w.short
 end
 
+-- Set by view.body and view.dock from their opts: the strip only restyles.
+local strip_now = false
+
 local function root(layout: Layout, kids: { Node }): Node
-	return el("div", { class = "ail-root ail-" .. layout, key = "root" }, kids)
+	return el("div", { class = "ail-root ail-" .. layout .. (if strip_now then " ail-strip" else ""), key = "root" }, kids)
 end
 
--- The account a card puts in front: the one the user picked, else the most
--- available (accounts come sorted that way).
+-- The focused tab's Claude account among `provider`'s, if it is there.
+local function focus_account(provider: model.Provider, opts: Opts): model.Account?
+	local f = opts.focus
+	if provider.id ~= "anthropic" or type(f) ~= "table" or f.cause ~= nil then
+		return nil
+	end
+	for _, account in provider.accounts do
+		if (f.key ~= nil and account.key == f.key) or (f.email ~= nil and account.email == f.email) then
+			return account
+		end
+	end
+	return nil
+end
+
+-- The account a card puts in front: the one the user picked, else the one
+-- the focused tab works with, else the most available (accounts come sorted
+-- that way).
 local function front(provider: model.Provider, opts: Opts): (model.Account?, boolean)
 	local pick = if opts.featured then opts.featured[provider.id] else nil
 	if pick then
@@ -80,7 +134,7 @@ local function front(provider: model.Provider, opts: Opts): (model.Account?, boo
 			end
 		end
 	end
-	return provider.accounts[1], false
+	return focus_account(provider, opts) or provider.accounts[1], false
 end
 
 -- The most used window of an account: what limits it next.
@@ -128,103 +182,32 @@ local function spark(w: model.Window, level: string): Node?
 	return ui.node("chart", { kind = "spark", token = ring_tone(level), series = series })
 end
 
--- `label` names the ring; the window's length by default. `key` must be
--- unique among its siblings.
-local function tile(w: model.Window, opts: Opts, label: string?, key: string?): Node
-	local level = model.level(w.used, w.exhausted)
-	local reset = if w.resets then model.until_text(w.resets, opts.now_ms) else "—"
-	local kids: { Node } = {
-		el("div", { class = "ail-ring" }, {
-			ring(w.used, level, "lg"),
-			el("span", { class = "ail-pct", text = pct(w.used) }),
-		}),
-		el("span", { class = "ail-win", text = label or short_of(w) }),
-		el("span", { class = "ail-reset", text = reset }),
-	}
-	local eta = eta_text(w, opts.now_ms)
-	if eta then
-		table.insert(kids, el("span", { class = "ail-eta", text = eta }))
-	end
-	if opts.layout == "dashboard" then
-		local chart = spark(w, level)
-		if chart then
-			table.insert(kids, el("div", { class = "ail-spark" }, { chart }))
-		end
-	end
-	return el("div", {
-		class = "ail-tile",
-		key = key or w.key,
-		title = window_title(if label then label .. " · " .. short_of(w) else short_of(w), w, opts.now_ms),
-		attrs = { ["data-level"] = level },
-	}, kids)
-end
-
-local function rings_of(account: model.Account, opts: Opts): { Node }
-	local out: { Node } = {}
-	-- Several families of one window each (Cursor's Total/Auto/API): one row,
-	-- each ring named by its family, instead of a header and a lone ring apiece.
-	local singles = #account.families > 1
-	for _, family in account.families do
-		if #family.windows ~= 1 then
-			singles = false
-		end
-	end
-	if singles then
-		local tiles: { Node } = {}
-		for _, family in account.families do
-			local w = family.windows[1]
-			table.insert(tiles, tile(w, opts, if family.name ~= "" then family.name else nil, family.key .. ":" .. w.key))
-		end
-		return { el("div", { class = "ail-group", key = "singles" }, { el("div", { class = "ail-rings" }, tiles) }) }
-	end
-	for _, family in account.families do
-		local tiles: { Node } = {}
-		for _, w in family.windows do
-			table.insert(tiles, tile(w, opts))
-		end
-		local kids: { Node } = {}
-		if family.name ~= "" and #account.families > 1 then
-			table.insert(kids, el("span", { class = "ail-family", text = family.name }))
-		end
-		table.insert(kids, el("div", { class = "ail-rings" }, tiles))
-		table.insert(out, el("div", { class = "ail-group", key = family.key }, kids))
-	end
-	return out
-end
-
--- The dense alternative to the rings: one row per limit window.
-local function limit_line(family: model.Family, w: model.Window, account: model.Account, now_ms: number): Node
-	local level = model.level(w.used, w.exhausted)
-	local label = short_of(w)
-	if family.name ~= "" and #account.families > 1 then
-		label = family.name .. " · " .. short_of(w)
-	end
-	local reset = if w.resets then model.until_text(w.resets, now_ms) else "—"
-	local eta = if w.eta then "!" .. model.until_text(w.eta :: number, now_ms) else nil
-	return el("div", {
-		class = "ail-line",
-		key = family.key .. ":" .. w.key,
-		title = window_title(label, w, now_ms),
-		attrs = { ["data-level"] = level, ["data-eta"] = if eta then "true" else "false" },
-	}, {
-		ring(w.used, level, "sm"),
-		el("span", { class = "ail-line-name", text = label }),
-		el("span", { class = "ail-line-pct", text = pct(w.used) }),
-		el("span", { class = "ail-line-reset", text = eta or reset }),
-	})
-end
-
+-- Every limit window of an account as a bar, one under another: 5h, 7d,
+-- then each family's (Fable 7d).
 local function limits_of(account: model.Account, opts: Opts): { Node }
-	if opts.density ~= "lines" then
-		return rings_of(account, opts)
-	end
 	local rows: { Node } = {}
 	for _, family in account.families do
 		for _, w in family.windows do
-			table.insert(rows, limit_line(family, w, account, opts.now_ms))
+			local label = short_of(w)
+			if family.name ~= "" then
+				label = family.name .. " " .. label
+			end
+			local note = if w.resets then "↻ " .. model.until_text(w.resets, opts.now_ms) else nil
+			local eta = eta_text(w, opts.now_ms)
+			local chart = if opts.layout == "dashboard" then spark(w, model.level(w.used, w.exhausted)) else nil
+			table.insert(rows, bar_row(
+				family.key .. ":" .. w.key,
+				label,
+				w.used,
+				w.used,
+				w.text,
+				if eta then eta else note,
+				window_title(label, w, opts.now_ms),
+				if chart then el("div", { class = "ail-spark" }, { chart :: Node }) else nil
+			))
 		end
 	end
-	return { el("div", { class = "ail-lines", key = "lines" }, rows) }
+	return { el("div", { class = "ail-rows", key = "rows", attrs = { ["data-density"] = opts.density or "auto" } }, rows) }
 end
 
 -- One line per extra account: name, its tightest window as a small ring.
@@ -308,16 +291,29 @@ local function provider_card(provider: model.Provider, opts: Opts, index: number
 	if count > 1 and opts.only == nil and (opts.layout == "panel" or opts.layout == "dashboard") then
 		table.insert(head_right, move_buttons(provider, index, count))
 	end
+	local sub = if main then who(main.email, opts.redact) else ""
+	if main and main == focus_account(provider, opts) and #provider.accounts > 1 then
+		sub ..= t(" · this tab", " · esta aba")
+	end
 	local kids: { Node } = {
 		el("div", { class = "ail-head" }, {
 			el("span", { class = "ail-logo", attrs = { ["data-provider"] = provider.id } }),
 			el("div", { class = "ail-title" }, {
 				el("span", { class = "ail-name", text = provider.name }),
-				el("span", { class = "ail-sub", text = if main then who(main.email, opts.redact) else "" }),
+				el("span", { class = "ail-sub", text = sub }),
 			}),
 			el("div", { class = "ail-meta" }, head_right),
 		}),
 	}
+	-- The focused tab's login cannot be read: say so on its card, not only in
+	-- the list at the bottom, since the numbers below are another account's.
+	local f = opts.focus
+	if provider.id == "anthropic" and type(f) == "table" and type(f.cause) == "string" then
+		table.insert(kids, el("div", { class = "ail-alert ail-focus-alert", key = "focus" }, {
+			ui.node("icon", { name = "warn", tone = "warning" }),
+			el("span", { class = "ail-alert-text", text = t("This tab: ", "Esta aba: ") .. f.cause }),
+		}))
+	end
 	if opts.layout == "dashboard" then
 		for i, account in provider.accounts do
 			local block: { Node } = {}
@@ -379,6 +375,173 @@ local function alerts(snap: model.Snapshot, opts: Opts): Node?
 		}))
 	end
 	return el("div", { class = "ail-alerts", key = "alerts" }, rows)
+end
+
+-- Claude Code sessions: how full a context is, and how long its prompt
+-- cache stays warm. A message after that sends the whole context again at
+-- full price, which shows in the 5h limit.
+local CACHE_WARN_MS = 5 * 60 * 1000
+
+-- What is left of a session's cache: the share of its TTL (the bar), how
+-- warm to draw it, the text and its tooltip line; nil before the first turn.
+local function cache_of(s: any, now: number): (number?, number, string?, string?)
+	local until_ms = tonumber(s.cache_until)
+	if until_ms == nil then
+		return nil, 0, nil, nil
+	end
+	local ttl = tonumber(s.ttl_ms) or 300000
+	local ttl_text = if ttl == 3600000 then "1h" else "5m"
+	local left = (until_ms :: number) - now
+	if left <= 0 then
+		return 0, 1, t("cold", "frio"), string.format(
+			t("prompt cache (%s): cold since %s; the next message sends the whole context again", "cache do prompt (%s): frio desde %s; a próxima mensagem reenvia todo o contexto"),
+			ttl_text,
+			os.date("%H:%M", (until_ms :: number) // 1000)
+		)
+	end
+	local share = math.clamp(left / ttl, 0, 1)
+	local text = model.until_text(until_ms :: number, now)
+	-- The last minutes read as hot whatever the TTL: that is when to act.
+	local warmth = if left <= CACHE_WARN_MS then math.max(1 - share, 0.8) else 1 - share
+	return share, warmth, text, string.format(t("prompt cache (%s): warm for %s more", "cache do prompt (%s): quente por mais %s"), ttl_text, text)
+end
+
+local function login_of(s: any, opts: Opts): string
+	local login = tostring(s.login or "")
+	if type(s.email) == "string" then
+		return who(s.email, opts.redact) .. " (" .. login .. ")"
+	end
+	return login
+end
+
+-- The context and cache bars of one session, one under the other.
+local function context_rows(s: any, opts: Opts): { Node }
+	local rows: { Node } = {}
+	local used = tonumber(s.used)
+	if used then
+		local tokens = tonumber(s.tokens)
+		local limit = tonumber(s.limit)
+		local amount = if tokens and limit
+			then claude.tokens_text(tokens :: number) .. " / " .. claude.tokens_text(limit :: number)
+			else nil
+		local title = string.format(t("context: %s used", "contexto: %s usado"), pct(used :: number))
+			.. (if amount then " (" .. amount .. ")" else "")
+			.. (if type(s.model) == "string" then " · " .. s.model else "")
+		table.insert(rows, bar_row("ctx", t("Context", "Contexto"), used :: number, used :: number, pct(used :: number), amount, title))
+	end
+	local share, warmth, text, title = cache_of(s, opts.now_ms)
+	if share then
+		local ttl_note = if tonumber(s.ttl_ms) == 3600000 then "TTL 1h" else "TTL 5m"
+		table.insert(rows, bar_row("cache", t("Cache", "Cache"), share :: number, warmth, text or "", ttl_note, title))
+	end
+	-- The session's tokens so far, in and out, one line split in two halves.
+	-- Input counts everything sent: fresh tokens and the cache's writes and
+	-- reads, which make up nearly all of it once the cache is warm.
+	local sent, received = tonumber(s.sent), tonumber(s.received)
+	if sent and received then
+		local io_title = string.format(
+			t("This session: %s tokens in (fresh %s, cache writes %s, cache reads %s), %s out", "Esta sessão: %s tokens de entrada (novos %s, gravações no cache %s, leituras do cache %s), %s de saída"),
+			claude.tokens_text(sent :: number),
+			claude.tokens_text(tonumber(s.fresh) or 0),
+			claude.tokens_text(tonumber(s.cache_write) or 0),
+			claude.tokens_text(tonumber(s.cache_read) or 0),
+			claude.tokens_text(received :: number)
+		)
+		local function half(name: string, n: number): Node
+			return el("div", { class = "ail-io-half" }, {
+				el("span", { class = "ail-io-name", text = name }),
+				el("span", { class = "ail-io-val", text = claude.tokens_text(n) }),
+			})
+		end
+		table.insert(rows, el("div", { class = "ail-row ail-io", key = "io", title = io_title }, {
+			half(t("Input", "Entrada"), sent :: number),
+			half(t("Output", "Saída"), received :: number),
+		}))
+	end
+	return rows
+end
+
+-- Another session, in one line: its name, context bar and cache time.
+local function session_line(s: any, opts: Opts, logins: number): Node
+	local used = tonumber(s.used) or 0
+	local _, _, cache_text, cache_title = cache_of(s, opts.now_ms)
+	local title: { string } = { tostring(s.name or "?") }
+	if type(s.cwd) == "string" then
+		table.insert(title, s.cwd)
+	end
+	table.insert(title, t("login: ", "login: ") .. login_of(s, opts))
+	table.insert(title, string.format(t("context: %s used", "contexto: %s usado"), pct(used)))
+	if cache_title then
+		table.insert(title, cache_title :: string)
+	end
+	local kids: { Node } = { el("span", { class = "ail-sess-name", text = tostring(s.name or "?") }) }
+	if logins > 1 then
+		table.insert(kids, el("span", { class = "ail-sess-who", text = tostring(s.login or "") }))
+	end
+	table.insert(kids, bar(used, used, "sm"))
+	table.insert(kids, el("span", { class = "ail-sess-pct", text = pct(used) }))
+	table.insert(kids, el("span", { class = "ail-sess-cache", text = cache_text or "—" }))
+	return el("div", {
+		class = "ail-sess",
+		key = "s:" .. tostring(s.key),
+		title = table.concat(title, "\n"),
+		attrs = { ["data-busy"] = if s.status == "busy" then "true" else "false" },
+	}, kids)
+end
+
+-- The "Context" block: the focused tab's session as two bars (context, then
+-- cache), and the other live sessions one line each under them.
+local function context_card(list: { any }, opts: Opts): Node?
+	local f = opts.focus
+	local main: any = nil
+	local others: { any } = {}
+	local logins: { [string]: boolean } = {}
+	local login_count = 0
+	for _, s in list do
+		if s.used == nil then
+			continue
+		end
+		local login = tostring(s.login or "")
+		if not logins[login] then
+			logins[login] = true
+			login_count += 1
+		end
+		if main == nil and type(f) == "table" and s.cwd == f.cwd then
+			main = s
+		else
+			table.insert(others, s)
+		end
+	end
+	if main == nil and #others == 0 then
+		return nil
+	end
+	local sub = if main
+		then tostring(main.name or "") .. (if login_count > 1 then " · " .. tostring(main.login or "") else "")
+		else t("no Claude Code session in this tab", "nenhuma sessão do Claude Code nesta aba")
+	local kids: { Node } = {
+		el("div", { class = "ail-head" }, {
+			el("span", { class = "ail-logo", attrs = { ["data-provider"] = "anthropic" } }),
+			el("div", { class = "ail-title" }, {
+				el("span", { class = "ail-name", text = t("Context", "Contexto") }),
+				el("span", { class = "ail-sub", text = sub, title = if main then main.cwd else nil }),
+			}),
+		}),
+	}
+	if main then
+		table.insert(kids, el("div", { class = "ail-rows", key = "main:" .. tostring(main.key) }, context_rows(main, opts)))
+	end
+	-- The column keeps to a few; the tab shows them all.
+	local room = if opts.layout == "dashboard" then #others
+		elseif opts.strip then math.min(#others, 2)
+		else math.min(#others, if main then 3 else 5)
+	if room > 0 then
+		local lines: { Node } = {}
+		for i = 1, room do
+			table.insert(lines, session_line(others[i], opts, login_count))
+		end
+		table.insert(kids, el("div", { class = "ail-sess-rows", key = "others" }, lines))
+	end
+	return el("div", { class = "ail-card ail-ctx-card", key = "claude-context", attrs = { ["data-provider"] = "anthropic" } }, kids)
 end
 
 local function icon_button(icon: string, act: string, title: string): Node
@@ -469,6 +632,7 @@ end
 
 -- The cards (or the summary rows) for `snap`, or the loading/error state.
 function view.body(snap: model.Snapshot?, opts: Opts): Node
+	strip_now = opts.strip == true
 	if snap == nil then
 		if opts.problem then
 			return root(opts.layout, {
@@ -514,6 +678,14 @@ function view.body(snap: model.Snapshot?, opts: Opts): Node
 			text = opts.empty or t("No logged-in account has limits to show.", "Nenhuma conta logada no omp tem limites para mostrar."),
 		}))
 	end
+	-- The context block comes first: it is about the tab in front.
+	local sessions = opts.sessions
+	if sessions and #sessions > 0 and opts.only == nil and (opts.layout == "panel" or opts.layout == "dashboard") then
+		local card = context_card(sessions, opts)
+		if card then
+			table.insert(cards, 1, card :: Node)
+		end
+	end
 	table.insert(kids, el("div", { class = "ail-grid", key = "grid" }, cards))
 	local extra = if opts.only then nil else alerts(s, opts)
 	if extra then
@@ -527,6 +699,7 @@ end
 
 -- The panel's bottom bar: when the data is from, and the actions.
 function view.dock(snap: model.Snapshot?, opts: Opts): Node
+	strip_now = opts.strip == true
 	return root(opts.layout, {
 		el("div", { class = "ail-dock" }, { updated_text(snap, opts), actions(opts) }),
 	})
@@ -535,7 +708,8 @@ end
 -- A block's regions: the region roots are containers, as Tern requires.
 function view.block(snap: model.Snapshot?, opts: Opts): BlockView
 	local main = ui.col({ view.body(snap, opts) })
-	if opts.layout == "dashboard" or (opts.glance and snap ~= nil) then
+	-- The strip keeps its few rows for the bars.
+	if opts.layout == "dashboard" or opts.strip or (opts.glance and snap ~= nil) then
 		return { main = main }
 	end
 	return { main = main, dock = ui.col({ view.dock(snap, opts) }) }

@@ -1,6 +1,6 @@
 # AI Limits for Tern
 
-A Tern plugin that shows how much of your AI coding plans you have left: every limit window (5-hour, weekly, monthly, plan period) as a ring, with the time until it resets. It lives in a side column, a drawer, a floating card, its own tab, the status bar and the window title, and it can warn you before a limit runs out.
+A Tern plugin that shows how much of your AI coding plans you have left: every limit window (5-hour, weekly, monthly, plan period) as a bar that turns from green through yellow to red as it fills, with the time until it resets. It lives in a side column, a strip along the bottom, a drawer, a floating card, its own tab, the widget bar, the status bar and the window title, and it can warn you before a limit runs out.
 
 ![The Limits tab: every account, its limit windows and the last day of usage](screenshots/dashboard.png)
 
@@ -10,7 +10,7 @@ The interface is in English, with Brazilian Portuguese as an option (**AI Limits
 
 | Provider | Where the usage comes from |
 | --- | --- |
-| Claude (Claude Code) | your `claude` login, or omp |
+| Claude (Claude Code) | your `claude` logins (every config directory), or omp |
 | Codex (ChatGPT plan) | your `codex` login, or omp |
 | Cursor | the Cursor app or `cursor-agent login` |
 | Grok | `grok login` |
@@ -24,7 +24,8 @@ omp is optional. Without it, the plugin reads each tool's own login directly. Th
 ## Requirements
 
 - Tern 0.9 or later.
-- Windows, with Windows PowerShell 5.1 (it ships with Windows 10 and 11). The direct readers are PowerShell scripts. On macOS and Linux only the omp source works.
+- Claude Code is read directly on every system.
+- For Codex, Cursor, Grok and saved API keys: Windows, with Windows PowerShell 5.1 (it ships with Windows 10 and 11). Those direct readers are PowerShell scripts; on macOS and Linux those providers come from omp only.
 - Optional: omp, logged in to the providers you want.
 
 ## Install
@@ -48,7 +49,7 @@ Check that it loaded with `tern plugin list`. It should report `ai-limits ... re
 
 Log in with the tools you use, then wait for the next refresh or press `r` in the panel:
 
-- **Claude Code:** run `claude` and use `/login`.
+- **Claude Code:** run `claude` and use `/login`. Each config directory is its own login, so several accounts show at once: `~/.claude`, every `~/.claude-*` (say `~/.claude-work` and `~/.claude-personal`), the `CLAUDE_CONFIG_DIR` that a direnv `.envrc` sets in a folder you have a pane open in (or any folder above it), and any other path you list in the plugin's kv key `claude_dirs`. Claude Code renews its own token; when one has expired, start `claude` with that directory once.
 - **Codex:** run `codex` and log in. An expired login shows as *Codex login expired*; open the CLI once and it renews itself.
 - **Cursor:** sign in to the Cursor app, or run `cursor-agent login`.
 - **Grok:** run `grok login`.
@@ -68,6 +69,42 @@ Every action is in Tern's command palette: press `Ctrl+Shift+P` and type **ai li
 | `Ctrl+Alt+Shift+Y` | Peek: every account in the palette |
 
 Inside the panel: `r` refreshes, `e` hides or shows e-mails, `c` opens the settings.
+
+### Claude Code sessions
+
+Above the limit cards, the **Context** block shows the `claude` session of the focused tab as two bars, one under the other:
+
+- **Context**: how full its context is (the tokens its last request sent, out of the model's context window from Claude Code's model catalog);
+- **Cache**: how much of its prompt cache's life is left: 5 minutes or 1 hour (whichever the last cache write used) from the last request. The bar shrinks and turns red as it runs out, and reads *cold* after that, when the next message sends the whole context again at full price, which counts against the 5-hour limit.
+
+The other live sessions follow, one line each; with several logins, each names the one it uses (`work` for `~/.claude-work`). The Claude card puts the focused tab's account in front (its `.envrc` decides), marked *this tab*.
+
+The third line holds the session's tokens so far, in and out, the line split in two halves. Input counts everything sent: fresh tokens and the prompt cache's writes and reads, which are nearly all of it once the cache is warm (hover for the split).
+
+The status bar shows the same for the focused pane when it runs `claude`: `ctx 19% · cache 47m`.
+
+### When usage is read
+
+Usage is read while an AI tool works: a busy Claude Code session, or a busy pane running another one (Codex, OpenCode, Gemini…). Work starting reads it at once, then every minute (**Refresh interval**); with nothing working nothing is read, since the numbers cannot move, and the resets count down on their own. A Claude Code session that starts reads its login's usage right away. A login no local session works with is read at most every 5 minutes, and `r` reads every login now.
+
+### Claude Code's status line
+
+Claude Code passes its status line command what it learns from every response: the 5-hour and weekly windows, the context and the prompt cache. Point the status line at a script that keeps that JSON next to the login, and the plugin shows those windows the moment they move, with no request of its own; the usage API is then asked only every 5 minutes, for the model windows (Fable) the status line lacks. In each config directory, `statusline-tern.sh`:
+
+```sh
+#!/bin/sh
+dir=$(dirname "$0")
+input=$(cat)
+[ -n "$input" ] || exit 0
+tmp="$dir/.tern-statusline.$$"
+if printf '{"at":%s,"status":%s}\n' "$(date +%s)" "$input" >"$tmp"; then
+	mv -f "$tmp" "$dir/tern-statusline.json"
+else
+	rm -f "$tmp"
+fi
+```
+
+and in that directory's `settings.json`: `"statusLine": { "type": "command", "command": "/home/you/.claude-work/statusline-tern.sh", "padding": 0 }`. The script prints nothing; to keep a status line of your own, print it after saving. The status line also gives the exact time the prompt cache goes cold. **AI Limits: show/hide Claude Code sessions** turns both off and on.
 
 - **Panel modes:** a fixed column (default), a drawer that opens on the shortcut, a floating card, or off. The pane header's picture-in-picture button switches to the floating card, and its dock button switches back.
 - **Hiding:** hiding the panel parks it as a chip at the bottom of the window. Click the chip to bring it back.
@@ -94,9 +131,15 @@ Everything is in the palette under **AI Limits: settings…** (or the sliders ic
 - **Providers, windows, accounts, order**: hide providers, limit windows or accounts, and choose the order.
 - **Card density**: rings, or a compact list. Narrow columns use the list automatically.
 - **Status bar**: every provider, only those past 70%, or the first three.
-- **Refresh interval**: every 1 to 30 minutes (default 5).
+- **Refresh interval**: how often usage is read while an AI tool works, every 1 to 30 minutes (default 1).
 - **Limit alerts**: toasts at 50/70/80/90%, when a limit runs out, when it resets, when the recent pace will exhaust it before the reset, and when a login breaks.
-- **Floating card content**, **column side** and **width**, **floating card corner**.
+- **Floating card content**, **panel side** (right, left or bottom) and **size** (the column's width or the strip's height), **floating card corner**.
+
+By default the panel is a **free block**: drag it by its header and size it like any pane, and it stays where you put it. Its layout follows its size, wherever it stands: a short, wide block (at most 16 rows, at least 60 columns) puts the cards side by side and each card's bars in a row, all stretching with the width; a taller one stacks them. The other modes keep it in place for you: a column at the right, left or bottom edge of the active tab that follows you across tabs (a width or height you drag is kept), a drawer or a floating card.
+
+## Widget bar
+
+The plugin offers widgets for the bar along the window's foot, each a bar colored like the panel's: **context** and **prompt cache** of the focused Claude Code pane, and **1st** to **4th limit** of the account in front (5h, 7d, then the model's 7d for Claude). Tern only offers them: place them with palette › **Edit widgets…**.
 - **Where limits come from** and **API keys**, described above.
 
 ## History and pace

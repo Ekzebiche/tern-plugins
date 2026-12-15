@@ -1,8 +1,9 @@
 --!strict
--- AI Limits, host half: polls `omp usage --json` every five minutes, keeps the
--- normalized snapshot in `tern.kv` (the window half reads it there), and
--- draws the side panel (`cards`), the "Limites" tab (`dashboard`) and the
--- `omp usage` lens.
+-- AI Limits, host half: polls `omp usage --json` and Claude Code's own logins
+-- (claude_src.luau) every five minutes, keeps the normalized snapshot in
+-- `tern.kv` (the window half reads it there), follows live Claude Code
+-- sessions (context and prompt cache), and draws the side panel (`cards`),
+-- the "Limites" tab (`dashboard`) and the `omp usage` lens.
 --
 -- Block keys: r refreshes now (asks omp to drop its cache first), e shows or
 -- hides account e-mails.
@@ -16,14 +17,26 @@ local model = require("./model")
 local prefs = require("./prefs")
 local history = require("./history")
 local view = require("./view")
+local direct = require("./claude_src")
 local ui = tern.ui
 
--- kv `poll_minutes` (1 to 30, default 5).
+-- How often usage is read while an AI tool works: kv `poll_minutes` (1 to
+-- 30, default 1). With nothing working it is not read at all (see tick).
 local function poll_ms(): number
 	local m = tonumber(tern.kv.get("poll_minutes"))
-	return (if m and m >= 1 and m <= 30 then m else 5) * 60 * 1000
+	return (if m and m >= 1 and m <= 30 then m else 1) * 60 * 1000
 end
+-- The window half's report of a busy AI tool (kv `llm_busy`) counts while it
+-- is this fresh: a covered window's timers stall, and its last word with them.
+local WINDOW_BUSY_MS = 90 * 1000
+-- Whether an AI tool works now (set by tick), and the Claude Code config
+-- directories where a session started that the next read should ask for.
+local active = false
+local force_dirs: { [string]: boolean } = {}
 local TICK_MS = 5000
+-- Sessions move with every turn; their files are small and only the
+-- transcripts that moved are read again.
+local SESSIONS_MS = 15 * 1000
 -- The cards' "resets in" texts move once a minute.
 local RENDER_EVERY_MS = 60 * 1000
 local OMP_TIMEOUT_MS = 90 * 1000
@@ -48,7 +61,8 @@ local handled_request = tern.kv.get("refresh_request") or 0
 local blocks: { [number]: Open } = {}
 
 -- Where omp lives: a daemon started at login may lack the shell's PATH, and
--- Tern ships its own copy under %LOCALAPPDATA%\Tern\omp.
+-- Tern ships its own copy under %LOCALAPPDATA%\Tern\omp (Windows) or
+-- ~/.local/share/tern/omp (Linux).
 local function omp_candidates(): { string }
 	local list: { string } = {}
 	local localappdata = tern.getenv("LOCALAPPDATA")
@@ -57,6 +71,7 @@ local function omp_candidates(): { string }
 		table.insert(list, localappdata .. "\\Tern\\omp\\bin\\omp.exe")
 	end
 	if home then
+		table.insert(list, home .. "/.local/share/tern/omp/bin/omp")
 		table.insert(list, home .. "/.local/bin/omp")
 		table.insert(list, home .. "/.bun/bin/omp")
 	end
@@ -152,6 +167,36 @@ end
 
 local raw_changed = false
 
+-- The Claude login of the tab in front: the window half writes the focused
+-- terminal's folder to kv `focus_cwd`; claude_src works out which config
+-- directory a `claude` there uses. Published as kv `claude_focus` for the
+-- status line, and put in front of the Claude card.
+local focus: any = nil
+local focus_cwd_seen: any = nil
+local focus_text: string? = nil
+
+local function update_focus(force: boolean): boolean
+	local cwd = tern.kv.get("focus_cwd")
+	if cwd == focus_cwd_seen and not force then
+		return false
+	end
+	focus_cwd_seen = cwd
+	local ok, f = pcall(function(): any
+		return if type(cwd) == "string" and cwd ~= "" then direct.focus(cwd) else nil
+	end)
+	local found = if ok then f else nil
+	local text = tern.json.encode(found or {})
+	if text == focus_text then
+		return false
+	end
+	focus_text = text
+	focus = found
+	tern.kv.set("claude_focus", found)
+	-- A revision: the window half rebuilds its status line on it.
+	tern.kv.set("snapshot_at", tern.now())
+	return true
+end
+
 -- Publishes `raw` through the current filters.
 local function apply_prefs()
 	if raw == nil then
@@ -165,19 +210,22 @@ local function apply_prefs()
 		tern.kv.set("snapshot_all", raw)
 	end
 	tern.kv.set("snapshot", filtered)
+	-- A new report may change what the focused tab's login can do.
+	update_focus(true)
 	-- A revision, not the report's time: a filter change keeps `at` and must
 	-- still reach the window's status line and title.
 	tern.kv.set("snapshot_at", tern.now())
 end
 
 -- Providers omp does not report (Cursor, Grok) come from the plugin's own
--- PowerShell helpers, which print omp-shaped documents; their reports join
--- omp's before normalizing. A helper that fails keeps its last document.
--- Claude and Codex read the CLIs' own logins, for accounts omp does not have,
+-- PowerShell helpers (Windows only), which print omp-shaped documents; their
+-- reports join omp's before normalizing. A helper that fails keeps its last
+-- document. Codex reads the CLI's own login, for accounts omp does not have,
 -- and keys-usage.ps1 the API keys saved in the plugin (Factory, OpenCode Go,
 -- Command Code); their windows move fast, so they follow the poll. Cursor and
--- Grok poll at most every 15 minutes.
-local HELPERS = { "claude-usage.ps1", "codex-usage.ps1", "cursor-usage.ps1", "grok-usage.ps1", "keys-usage.ps1" }
+-- Grok poll at most every 15 minutes. Claude Code's logins are read on every
+-- system by claude_src.luau, one document per config directory.
+local HELPERS = { "codex-usage.ps1", "cursor-usage.ps1", "grok-usage.ps1", "keys-usage.ps1" }
 local SLOW_HELPERS: { [string]: boolean } = { ["cursor-usage.ps1"] = true, ["grok-usage.ps1"] = true }
 local HELPER_TIMEOUT_MS = 45 * 1000
 -- Each helper starts a PowerShell; their numbers move slowly, so poll them
@@ -186,6 +234,8 @@ local HELPER_MIN_MS = 15 * 60 * 1000
 local helpers_at: { [string]: number } = {}
 local omp_doc: any = nil
 local helper_docs: { [string]: any } = {}
+-- claude_src's documents, by config directory.
+local direct_docs: { [string]: any } = {}
 
 local function entries(value: any): { any }
 	if type(value) ~= "table" then
@@ -215,6 +265,9 @@ local function rebuild(): boolean
 		if helper_docs[name] then
 			add(helper_docs[name])
 		end
+	end
+	for _, doc in direct_docs do
+		add(doc)
 	end
 	local merged = {
 		reports = reports,
@@ -284,6 +337,25 @@ local function run_helpers(force: boolean)
 	end
 end
 
+local function fetch_claude()
+	local force = force_dirs
+	force_dirs = {}
+	local ok, err = pcall(function()
+		local names = direct.fetch(function(name: string, doc: any)
+			direct_docs[name] = doc
+			schedule_rebuild()
+		end, force)
+		for name in direct_docs do
+			if not names[name] then
+				direct_docs[name] = nil
+			end
+		end
+	end)
+	if not ok then
+		tern.log.warn("ai-limits: reading Claude Code's logins failed", tostring(err))
+	end
+end
+
 -- Stands in for omp's report when omp is off, missing or failing, so the
 -- helpers' providers still show.
 local EMPTY_DOC = { reports = {}, disabledCredentials = {} }
@@ -342,6 +414,11 @@ local function fetch(force: boolean)
 	last_fetch = tern.now()
 	render_all()
 	run_helpers(force)
+	if force then
+		-- "Refresh now" asks every login, waiting only out a failure.
+		force_dirs["*"] = true
+	end
+	fetch_claude()
 	if not use_omp() then
 		loading = false
 		problem = nil
@@ -375,6 +452,8 @@ end
 -- The window half sizes the side column from these reports: the panel's
 -- width and the measurement request (kv `width_req`) it answers.
 local panel_cols: number? = nil
+-- The bottom strip is sized by its height.
+local panel_rows: number? = nil
 local answered_req: any = nil
 -- A block made while its window is covered starts at the pty default 80×24
 -- and keeps it until the window lays it out again; reporting that would
@@ -388,13 +467,13 @@ local function report_size()
 		return
 	end
 	answered_req = tern.kv.get("width_req")
-	-- Every kv.set rewrites the whole store; a height-only resize changes nothing here.
-	local key = tostring(panel_cols) .. ":" .. tostring(answered_req)
+	-- Every kv.set rewrites the whole store: write only what changed.
+	local key = tostring(panel_cols) .. "x" .. tostring(panel_rows) .. ":" .. tostring(answered_req)
 	if key == reported then
 		return
 	end
 	reported = key
-	tern.kv.set("panel_size", { cols = panel_cols, seq = answered_req or 0 })
+	tern.kv.set("panel_size", { cols = panel_cols, rows = panel_rows, seq = answered_req or 0 })
 end
 
 -- A window half whose entry ran past its 50 ms budget (a cold start on a busy
@@ -406,6 +485,12 @@ local MAX_RELOADS = 3
 local beat_seen = tern.kv.get("window_beat")
 local beat_changed_at = tern.now()
 local reload_asked = false
+-- Beats seen since this load. The first one comes from the window half's
+-- boot, which runs even where its timers then stall (a covered or minimized
+-- window), so it alone must not clear the reload count: that turned the
+-- three-reload cap into a reload every half minute.
+local beats_since_load = 0
+local STEADY_BEATS = 3
 
 -- When the `window_stuck` report seen last was made; one from before this
 -- reload is already handled. kv hands back a new table on every read, so
@@ -445,7 +530,8 @@ local function watch_window()
 	if beat ~= beat_seen then
 		beat_seen = beat
 		beat_changed_at = tern.now()
-		if tern.kv.get("window_reloads") ~= nil then
+		beats_since_load += 1
+		if beats_since_load >= STEADY_BEATS and tern.kv.get("window_reloads") ~= nil then
 			tern.kv.set("window_reloads", nil)
 		end
 		return
@@ -458,6 +544,20 @@ end
 
 -- One loop for the whole host: polls on schedule, answers refresh requests-- the window half writes to kv, and moves the countdowns once a minute.
 local mode_seen = tern.kv.get("mode")
+local sessions_at = -math.huge
+
+local function scan_sessions()
+	sessions_at = tern.now()
+	local ok, err = pcall(direct.scan, function()
+		update_focus(true)
+		if next(blocks) ~= nil then
+			render_all()
+		end
+	end)
+	if not ok then
+		tern.log.warn("ai-limits: reading Claude Code sessions failed", tostring(err))
+	end
+end
 
 local function tick()
 	watch_window()
@@ -476,13 +576,37 @@ local function tick()
 		apply_prefs()
 		render_all()
 	end
+	-- Usage is read while something works: a busy Claude Code session, or
+	-- another AI tool the window half saw busy. Work starting reads it at
+	-- once, then every poll_ms(); with nothing working nothing is read (the
+	-- numbers cannot move, and the resets count down locally). A Claude
+	-- session that just started reads its login's usage right away.
+	local claude_busy, opened = direct.activity()
+	for dir in opened do
+		force_dirs[dir] = true
+	end
+	local llm = tern.kv.get("llm_busy")
+	local window_busy = type(llm) == "table" and llm.busy == true and os.time() * 1000 - (tonumber(llm.at) or 0) < WINDOW_BUSY_MS
+	local was_active = active
+	active = claude_busy or window_busy
 	local request = tern.kv.get("refresh_request")
 	if type(request) == "number" and request > handled_request then
 		handled_request = request
 		fetch(true)
-	elseif tern.now() - last_fetch >= poll_ms() then
+	elseif last_fetch == -math.huge then
+		-- Once after loading, to have numbers at all.
 		fetch(false)
+	elseif active and (not was_active or tern.now() - last_fetch >= poll_ms()) then
+		fetch(false)
+	elseif next(force_dirs) ~= nil then
+		fetch_claude()
 	elseif next(blocks) ~= nil and tern.now() - last_render >= RENDER_EVERY_MS then
+		render_all()
+	end
+	if tern.now() - sessions_at >= SESSIONS_MS then
+		scan_sessions()
+	end
+	if update_focus(false) then
 		render_all()
 	end
 	tern.timer(TICK_MS, tick)
@@ -547,7 +671,11 @@ local function opts_for(layout: view.Layout): view.Opts
 		density = p.density,
 		empty = empty,
 		featured = featured(),
-		stale_ms = 2 * poll_ms() + OMP_TIMEOUT_MS,
+		-- Idle, no read is due, so old numbers are not stale.
+		stale_ms = if active then 2 * poll_ms() + OMP_TIMEOUT_MS else nil,
+		-- kv `sessions_off`: the "Claude Code sessions" command hides them.
+		sessions = if tern.kv.get("sessions_off") == true then nil else direct.sessions(),
+		focus = focus,
 	}
 end
 
@@ -605,8 +733,9 @@ local function note_size(cols: number, rows: number, laid_out: boolean)
 	if laid_out or cols ~= 80 or rows ~= 24 then
 		sized = true
 	end
-	if cols ~= panel_cols then
+	if cols ~= panel_cols or rows ~= panel_rows then
 		panel_cols = cols
+		panel_rows = rows
 		report_size()
 	elseif laid_out then
 		report_size()
@@ -619,6 +748,10 @@ end
 -- so the resting card has to fit.
 local PIP_FULL_ROWS = 18
 local NARROW_COLS = 30
+-- A panel at least this wide and at most this tall lays its cards and their
+-- bars out in a row, wherever the user put it; a taller one stacks them.
+local STRIP_COLS = 60
+local STRIP_ROWS = 16
 
 local function cards_opts(cx: BlockCx): view.Opts
 	note_size(cx.cols, cx.rows, false)
@@ -626,6 +759,9 @@ local function cards_opts(cx: BlockCx): view.Opts
 	-- Rings need room for their labels; a narrow column reads better as lines.
 	if opts.density == "auto" and cx.cols < NARROW_COLS then
 		opts.density = "lines"
+	end
+	if cx.cols >= STRIP_COLS and cx.rows <= STRIP_ROWS and tern.kv.get("mode") ~= "pip" then
+		opts.strip = true
 	end
 	if tern.kv.get("mode") ~= "pip" or cx.rows >= PIP_FULL_ROWS then
 		return opts
