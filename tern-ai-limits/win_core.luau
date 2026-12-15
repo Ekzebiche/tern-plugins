@@ -17,6 +17,11 @@ local side = P.side
 local corner = P.corner
 local is_open = P.is_open
 local find_kind = P.find_kind
+local panels = P.panels
+local drop = P.drop
+local per_tab = P.per_tab
+local in_tab = P.in_tab
+local pick = P.pick
 local panel = P.panel
 local active_tab = P.active_tab
 local edge_leaf = P.edge_leaf
@@ -40,7 +45,8 @@ local function show(cx: WindowCx, focus_panel: boolean)
 		return
 	end
 	local keep = cx.session:focused()
-	local info = panel(cx)
+	local tab = active_tab(cx)
+	local info = pick(panels(cx), tab)
 	if info then
 		if keep == info.pane then
 			keep = nil
@@ -48,20 +54,22 @@ local function show(cx: WindowCx, focus_panel: boolean)
 		if focus_panel then
 			drawer_return = keep
 		end
-		place(cx, info, active_tab(cx), keep, focus_panel)
+		place(cx, info, tab, keep, focus_panel)
 		return
 	end
-	local tab = active_tab(cx)
 	local target = if tab then edge_leaf(cx, tab, side(), nil) else keep
 	if target == nil then
 		return
+	end
+	if tab then
+		S.made[tab] = tern.now()
 	end
 	local pane = cx.layout:split(target, side(), { block = KIND }, { focus = false })
 	if pane == nil then
 		cx:toast("error", t("AI Limits did not load on this host", "AI Limits não carregou neste host"), t("Run `tern plugin list` to see the error.", "Rode `tern plugin list` para ver o erro."))
 		return
 	end
-	S.card_pane = pane
+	S.ours[pane] = true
 	if focus_panel then
 		drawer_return = keep
 	end
@@ -77,8 +85,19 @@ local function show(cx: WindowCx, focus_panel: boolean)
 end
 
 local function hide(cx: WindowCx)
-	tern.kv.set("open", false)
+	local list = panels(cx)
 	local info = panel(cx)
+	-- A free block hides in its own tab only while another tab still shows
+	-- one; the last one parks, as the other modes do.
+	if mode() == "free" and info and not info.parked then
+		for _, other in list do
+			if other.pane ~= info.pane and not other.parked then
+				drop(cx, info.pane)
+				return
+			end
+		end
+	end
+	tern.kv.set("open", false)
 	if info and not info.parked then
 		local back = drawer_return
 		drawer_return = nil
@@ -107,8 +126,8 @@ end
 
 -- Keeps the panel where the mode says: recreated when missing, in the active
 -- tab, at its edge (or floating in its corner).
--- nil until this window has seen the panel once.
-local was_parked: boolean? = nil
+-- Whether each panel was parked when this window last looked.
+local was_parked: { [number]: boolean } = {}
 -- Until when a closed panel is left alone (see M.pane_closed).
 local closing_until = -math.huge
 
@@ -129,12 +148,12 @@ end
 -- The column (or strip) changed size while the tab's panes stayed the same:
 -- the user dragged its divider. That size becomes the one to keep, so the
 -- next move does not shrink it back.
-local function adopt_size()
+local function adopt_size(pane: number)
 	if S.width_due ~= nil then
 		return
 	end
 	local report = tern.kv.get("panel_size")
-	if type(report) ~= "table" then
+	if type(report) ~= "table" or report.pane ~= pane then
 		return
 	end
 	local down = side() == "down"
@@ -153,7 +172,7 @@ local function adopt_size()
 	end
 end
 
-local function watch_tree(cx: WindowCx, tab: number)
+local function watch_tree(cx: WindowCx, tab: number, pane: number)
 	local layout = cx.session:layout(tab)
 	if layout == nil then
 		return
@@ -164,20 +183,35 @@ local function watch_tree(cx: WindowCx, tab: number)
 	if seen ~= nil and seen ~= key and S.width_due == nil then
 		start_width()
 	elseif seen == key then
-		adopt_size()
+		adopt_size(pane)
 	end
 end
 
 local function ensure(cx: WindowCx)
 	local m = mode()
-	local info = panel(cx)
+	local list = panels(cx)
+	local tab = active_tab(cx)
 	-- Tern shows a parked panel as a chip at the bottom of the window; clicking
 	-- it unparks the pane, which means "open", not something to park again.
-	local unparked = was_parked == true and info ~= nil and not info.parked
-	-- Parking it from Tern's own pane menu means "hide": do not deal it back.
-	local parked_by_user = was_parked == false and info ~= nil and info.parked == true and is_open()
-	was_parked = if info then info.parked == true else nil
-	if parked_by_user then
+	-- Parking one from Tern's own pane menu means "hide": do not deal it back.
+	local unparked, parked_by_user, shown = false, false, false
+	local now_parked: { [number]: boolean } = {}
+	for _, p in list do
+		local was = was_parked[p.pane]
+		local parked = p.parked == true
+		if was == true and not parked then
+			unparked = true
+		elseif was == false and parked and is_open() then
+			parked_by_user = true
+		end
+		if not parked then
+			shown = true
+		end
+		now_parked[p.pane] = parked
+	end
+	was_parked = now_parked
+	-- A free block parked in one tab leaves the others showing theirs.
+	if parked_by_user and not (m == "free" and shown) then
 		tern.kv.set("open", false)
 	end
 	if unparked and not is_open() then
@@ -187,6 +221,7 @@ local function ensure(cx: WindowCx)
 		end
 		tern.kv.set("open", true)
 	end
+	local info = if per_tab() then in_tab(list, tab) else pick(list, tab)
 	-- The pane header's float and dock buttons pick the mode, so the next
 	-- placement does not undo them.
 	if info and not info.parked and not unparked and S.was_floating ~= nil and m ~= "off" and m ~= "free" and is_open() then
@@ -207,15 +242,37 @@ local function ensure(cx: WindowCx)
 	if info then
 		S.was_floating = if info.parked then nil else info.floating == true
 	end
+	-- The host measures the panel of the active tab (see fix_width).
+	local here = if info and not info.parked then info.pane else nil
+	if tern.kv.get("panel_here") ~= here then
+		tern.kv.set("panel_here", here)
+	end
 	if m == "off" or not is_open() then
-		if info and not info.parked then
-			cx.layout:park(info.pane)
+		for _, p in list do
+			if not p.parked then
+				cx.layout:park(p.pane)
+			end
 		end
 		return
 	end
+	-- The drawer and the floating card are one panel: extra ones left from a
+	-- per-tab mode go.
+	if not per_tab() and info then
+		for _, p in list do
+			if p.pane ~= info.pane then
+				drop(cx, p.pane)
+			end
+		end
+	end
 	if info == nil then
-		-- pane_closed is still deciding whether the user closed it.
-		if tern.now() < closing_until then
+		-- pane_closed is still deciding whether the user closed it, or a new
+		-- panel has not reached this window yet.
+		if tern.now() < closing_until or (tab ~= nil and tern.now() - (S.made[tab] or -math.huge) < 3000) then
+			return
+		end
+		-- A free block appears where the user asks for it; only the first one
+		-- comes by itself.
+		if m == "free" and shown then
 			return
 		end
 		show(cx, false)
@@ -223,12 +280,8 @@ local function ensure(cx: WindowCx)
 	end
 	-- A free block stays wherever the user put it, at the size they gave it.
 	if m == "free" then
-		if info.parked then
-			place(cx, info, nil, nil, false)
-		end
 		return
 	end
-	local tab = active_tab(cx)
 	if tab == nil then
 		return
 	end
@@ -267,7 +320,7 @@ local function ensure(cx: WindowCx)
 	if info.parked or info.floating or info.tab ~= tab or edge_leaf(cx, tab, side(), nil) ~= info.pane then
 		place(cx, info, tab, keep, false)
 	else
-		watch_tree(cx, tab)
+		watch_tree(cx, tab, info.pane)
 	end
 end
 
@@ -298,14 +351,15 @@ local function open_dashboard(cx: WindowCx)
 	end
 end
 
--- Closing the panel by hand hides it until the next show or toggle. A window
+-- Closing the last panel by hand hides it until the next show or toggle (a
+-- column closed in one tab comes back while others show). A window
 -- that is going down (Tern quitting or crashing) also reports its panes
 -- closed, so decide a moment later, when no panel of ours is left.
 function M.pane_closed(ev: PaneEvent, cx: WindowCx)
-	if S.card_pane == nil or ev.pane ~= S.card_pane or cx.session:pane(ev.pane) ~= nil then
+	if not S.ours[ev.pane] or cx.session:pane(ev.pane) ~= nil then
 		return
 	end
-	S.card_pane = nil
+	S.ours[ev.pane] = nil
 	closing_until = tern.now() + 1500
 	tern.timer(1500, function(later: WindowCx?)
 		if later and find_kind(later :: WindowCx, KIND) == nil then

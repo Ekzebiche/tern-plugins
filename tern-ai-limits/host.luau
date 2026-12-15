@@ -99,6 +99,17 @@ local function live_panes(): { [number]: boolean }
 	return live
 end
 
+-- Each panel's last size (see report_size).
+type Size = {
+	cols: number,
+	rows: number,
+	-- A block made while its window is covered starts at the pty default
+	-- 80×24 and keeps it until the window lays it out again; reporting that
+	-- would size the column from a width it never had.
+	sized: boolean,
+}
+local sizes: { [number]: Size } = {}
+
 -- A block registers in `init`, which can run before the daemon lists its
 -- pane, so young entries are kept.
 local function prune()
@@ -107,6 +118,7 @@ local function prune()
 	for pane, open in blocks do
 		if not live[pane] and now - open.since > 2000 then
 			blocks[pane] = nil
+			sizes[pane] = nil
 		end
 	end
 end
@@ -449,31 +461,40 @@ local function fetch(force: boolean)
 	end
 end
 
--- The window half sizes the side column from these reports: the panel's
--- width and the measurement request (kv `width_req`) it answers.
-local panel_cols: number? = nil
--- The bottom strip is sized by its height.
-local panel_rows: number? = nil
+-- The window half sizes the side column from these reports: the width (the
+-- bottom strip: the height) of the panel in the active tab (kv `panel_here`;
+-- each tab can have its own) and the measurement request (kv `width_req`) it
+-- answers.
 local answered_req: any = nil
--- A block made while its window is covered starts at the pty default 80×24
--- and keeps it until the window lays it out again; reporting that would
--- size the column from a width it never had.
-local sized = false
+local answered_pane: any = nil
 
 local reported: string? = nil
 
+-- Whether some window has laid out a panel: a covered window stops beating.
+local function any_sized(): boolean
+	for _, size in sizes do
+		if size.sized then
+			return true
+		end
+	end
+	return false
+end
+
 local function report_size()
-	if panel_cols == nil or not sized then
+	local pane = tern.kv.get("panel_here")
+	answered_pane = pane
+	local size = if type(pane) == "number" then sizes[pane] else nil
+	if size == nil or not size.sized then
 		return
 	end
 	answered_req = tern.kv.get("width_req")
 	-- Every kv.set rewrites the whole store: write only what changed.
-	local key = tostring(panel_cols) .. "x" .. tostring(panel_rows) .. ":" .. tostring(answered_req)
+	local key = tostring(pane) .. ":" .. tostring(size.cols) .. "x" .. tostring(size.rows) .. ":" .. tostring(answered_req)
 	if key == reported then
 		return
 	end
 	reported = key
-	tern.kv.set("panel_size", { cols = panel_cols, rows = panel_rows, seq = answered_req or 0 })
+	tern.kv.set("panel_size", { pane = pane, cols = size.cols, rows = size.rows, seq = answered_req or 0 })
 end
 
 -- A window half whose entry ran past its 50 ms budget (a cold start on a busy
@@ -536,7 +557,7 @@ local function watch_window()
 		end
 		return
 	end
-	if reload_asked or not sized or tern.now() - beat_changed_at < WINDOW_GRACE_MS then
+	if reload_asked or not any_sized() or tern.now() - beat_changed_at < WINDOW_GRACE_MS then
 		return
 	end
 	reload_plugin("the window half stopped beating")
@@ -567,7 +588,7 @@ local function tick()
 		mode_seen = m
 		render_all()
 	end
-	if tern.kv.get("width_req") ~= answered_req then
+	if tern.kv.get("width_req") ~= answered_req or tern.kv.get("panel_here") ~= answered_pane then
 		report_size()
 	end
 	local prefs_at = tern.kv.get("prefs_at")
@@ -729,15 +750,20 @@ local function on_event(ev: UiEvent)
 	end
 end
 
-local function note_size(cols: number, rows: number, laid_out: boolean)
-	if laid_out or cols ~= 80 or rows ~= 24 then
-		sized = true
+local function note_size(pane: number, cols: number, rows: number, laid_out: boolean)
+	local size = sizes[pane]
+	if size == nil then
+		size = { cols = cols, rows = rows, sized = false }
+		sizes[pane] = size
 	end
-	if cols ~= panel_cols or rows ~= panel_rows then
-		panel_cols = cols
-		panel_rows = rows
-		report_size()
-	elseif laid_out then
+	local s = size :: Size
+	local changed = cols ~= s.cols or rows ~= s.rows or (laid_out and not s.sized)
+	if laid_out or cols ~= 80 or rows ~= 24 then
+		s.sized = true
+	end
+	s.cols = cols
+	s.rows = rows
+	if (changed or laid_out) and tern.kv.get("panel_here") == pane then
 		report_size()
 	end
 end
@@ -754,7 +780,7 @@ local STRIP_COLS = 60
 local STRIP_ROWS = 16
 
 local function cards_opts(cx: BlockCx): view.Opts
-	note_size(cx.cols, cx.rows, false)
+	note_size(cx.pane, cx.cols, cx.rows, false)
 	local opts = opts_for("panel")
 	-- Rings need room for their labels; a narrow column reads better as lines.
 	if opts.density == "auto" and cx.cols < NARROW_COLS then
@@ -793,8 +819,8 @@ tern.block.define("cards", {
 	view = function(_state: any, cx: BlockCx): BlockView
 		return view.block(snapshot, cards_opts(cx))
 	end,
-	resize = function(_state: any, cols: number, rows: number, _cx: BlockCx)
-		note_size(cols, rows, true)
+	resize = function(_state: any, cols: number, rows: number, cx: BlockCx)
+		note_size(cx.pane, cols, rows, true)
 	end,
 	key = function(_state: any, key: Key, _cx: BlockCx): boolean?
 		return on_key(key)

@@ -36,8 +36,11 @@ local CORNERS: { [string]: string } = {
 
 -- State shared with win_core.
 type State = {
-	-- The panel this window last found, so pane_closed can tell a user close.
-	card_pane: number?,
+	-- Panels this window has seen, so pane_closed can tell a user close.
+	ours: { [number]: boolean },
+	-- When this window last split a new panel into each tab: the pane reaches
+	-- the replica a moment later, and a second one must not follow it.
+	made: { [number]: number },
 	-- The measurement asked for after a move (see fix_width).
 	width_due: number?,
 	-- When this window last floated the panel itself.
@@ -46,7 +49,7 @@ type State = {
 	-- while parked or unknown.
 	was_floating: boolean?,
 }
-local S: State = { card_pane = nil, width_due = nil, floated_at = -math.huge, was_floating = nil }
+local S: State = { ours = {}, made = {}, width_due = nil, floated_at = -math.huge, was_floating = nil }
 
 -- The width report last acted on.
 local resized_from: string? = nil
@@ -133,9 +136,7 @@ local function find_kind(cx: WindowCx, kind: string): PaneInfo?
 			if alive(pane) then
 				return pane
 			end
-			if pane.pane == S.card_pane then
-				S.card_pane = nil
-			end
+			S.ours[pane.pane] = nil
 			missing_since[pane.pane] = nil
 			cx.layout:close(pane.pane)
 		end
@@ -143,12 +144,36 @@ local function find_kind(cx: WindowCx, kind: string): PaneInfo?
 	return nil
 end
 
-local function panel(cx: WindowCx): PaneInfo?
-	local info = find_kind(cx, KIND)
-	if info then
-		S.card_pane = info.pane
+-- Every live panel; dead ones are closed (see find_kind).
+local function panels(cx: WindowCx): { PaneInfo }
+	local out: { PaneInfo } = {}
+	for _, pane in cx.session:panes() do
+		if pane.block == KIND then
+			if alive(pane) then
+				S.ours[pane.pane] = true
+				table.insert(out, pane)
+			else
+				S.ours[pane.pane] = nil
+				missing_since[pane.pane] = nil
+				cx.layout:close(pane.pane)
+			end
+		end
 	end
-	return info
+	return out
+end
+
+-- Closes a panel of ours without pane_closed reading it as the user's.
+local function drop(cx: WindowCx, pane: number)
+	S.ours[pane] = nil
+	cx.layout:close(pane)
+end
+
+-- In "free" and "column" each tab keeps its own panel, so showing it in one
+-- project does not take it away from another; the drawer and the floating
+-- card are a single panel that follows the active tab.
+local function per_tab(): boolean
+	local m = mode()
+	return m == "free" or m == "column"
 end
 
 local function active_tab(cx: WindowCx): number?
@@ -157,6 +182,47 @@ local function active_tab(cx: WindowCx): number?
 		return nil
 	end
 	return cx.session:tab_of(focused)
+end
+
+-- The panel shown in `tab`.
+local function in_tab(list: { PaneInfo }, tab: number?): PaneInfo?
+	if tab == nil then
+		return nil
+	end
+	for _, info in list do
+		if not info.parked and info.tab == tab then
+			return info
+		end
+	end
+	return nil
+end
+
+-- The panel to show in `tab`: its own; else, for a single panel, the one
+-- there is (shown first); else a parked one to deal back.
+local function pick(list: { PaneInfo }, tab: number?): PaneInfo?
+	local here = in_tab(list, tab)
+	if here then
+		return here
+	end
+	local parked: PaneInfo? = nil
+	for _, info in list do
+		if info.parked then
+			parked = parked or info
+		elseif not per_tab() then
+			return info
+		end
+	end
+	return parked
+end
+
+-- The panel of the active tab (any panel for the drawer and the card).
+local function panel(cx: WindowCx): PaneInfo?
+	local list = panels(cx)
+	local here = in_tab(list, active_tab(cx))
+	if here or per_tab() then
+		return here
+	end
+	return list[1]
 end
 
 -- The leaf at the panel's edge of `tab`: the right- (or left-) most branch of
@@ -223,12 +289,19 @@ local function fix_width(cx: WindowCx): boolean
 		return false
 	end
 	local info = panel(cx)
+	if info == nil then
+		-- A panel split into this tab reaches the window a moment later.
+		local tab = active_tab(cx)
+		if tab ~= nil and tern.now() - (S.made[tab] or -math.huge) < 3000 then
+			return true
+		end
+	end
 	if info == nil or info.floating or info.parked then
 		S.width_due = nil
 		return false
 	end
 	local report = tern.kv.get("panel_size")
-	if type(report) ~= "table" or report.seq ~= S.width_due then
+	if type(report) ~= "table" or report.seq ~= S.width_due or report.pane ~= info.pane then
 		return true
 	end
 	-- The bottom strip is sized by its height, the column by its width.
@@ -360,6 +433,11 @@ M.height = height
 M.corner = corner
 M.is_open = is_open
 M.find_kind = find_kind
+M.panels = panels
+M.drop = drop
+M.per_tab = per_tab
+M.in_tab = in_tab
+M.pick = pick
 M.panel = panel
 M.active_tab = active_tab
 M.edge_leaf = edge_leaf

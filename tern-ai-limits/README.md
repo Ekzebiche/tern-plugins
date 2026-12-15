@@ -135,7 +135,7 @@ Everything is in the palette under **AI Limits: settings…** (or the sliders ic
 - **Limit alerts**: toasts at 50/70/80/90%, when a limit runs out, when it resets, when the recent pace will exhaust it before the reset, and when a login breaks.
 - **Floating card content**, **panel side** (right, left or bottom) and **size** (the column's width or the strip's height), **floating card corner**.
 
-By default the panel is a **free block**: drag it by its header and size it like any pane, and it stays where you put it. Its layout follows its size, wherever it stands: a short, wide block (at most 16 rows, at least 60 columns) puts the cards side by side and each card's bars in a row, all stretching with the width; a taller one stacks them. The other modes keep it in place for you: a column at the right, left or bottom edge of the active tab that follows you across tabs (a width or height you drag is kept), a drawer or a floating card.
+By default the panel is a **free block**: drag it by its header and size it like any pane, and it stays where you put it. Each tab (each project) has its own: showing the panel in one tab adds a block there and leaves the others in place, and hiding it closes only that tab's block (the last one parks). Its layout follows its size, wherever it stands: a short, wide block (at most 16 rows, at least 60 columns) puts the cards side by side and each card's bars in a row, all stretching with the width; a taller one stacks them. The other modes keep it in place for you: a column at the right, left or bottom edge of every tab you open (a width or height you drag is kept), or a drawer or a floating card, which are a single panel that follows the active tab.
 
 ## Widget bar
 
