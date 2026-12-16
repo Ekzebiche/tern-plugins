@@ -1,0 +1,94 @@
+[cmd]
+menu = "Obsidian docs: project notes…"
+link = "Link Obsidian folder as docs/…"
+change = "Change linked Obsidian folder…"
+unlink = "Unlink Obsidian folder from docs/"
+open = "Open project notes in Obsidian"
+
+[files]
+button = "Obsidian notes as docs/"
+
+[pick]
+actions = "docs/ → {folder} · {project}"
+
+[act]
+open = "Open in Obsidian"
+change = "Change folder…"
+unlink = "Unlink"
+unlink_detail = "Removes the docs/ link; the notes stay in Obsidian"
+open_short = "Open"
+change_short = "Change"
+unlink_short = "Unlink"
+
+[toast]
+linked = "docs/ → {folder}"
+linked_sub = "Agents see the notes in {path}"
+unlinked = "Obsidian folder unlinked"
+restored = "docs/ link restored"
+
+[err]
+no_project = "No project folder"
+no_project_sub = "Focus a pane in the project folder, or open it in Files."
+not_local = "The folder is not on this machine"
+no_vaults = "No Obsidian vaults found"
+no_vaults_sub = "Open the vault in Obsidian once, then try again."
+docs_taken = "The project already has docs/"
+docs_taken_sub = "{path} is a regular folder or file, not an Obsidian link. Rename or remove it to link notes here."
+docs_foreign = "docs/ already links elsewhere"
+docs_foreign_sub = "It points to {target}, outside your Obsidian vaults. Remove that link to use this one."
+ln = "Could not create docs/"
+rm = "Could not remove docs/"
+list = "Could not list the folder"
+open = "Could not open Obsidian"
+picker = "The picker failed to open"
+not_linked = "This project has no Obsidian folder"
+not_linked_sub = "Run “Link Obsidian folder as docs/…” first."
+
+[warn]
+agents = "AGENTS.md was not updated"
+not_ours = "docs/ left as is"
+not_ours_sub = "{path} is not an Obsidian link made by this plugin."
+
+[widget]
+name = "Obsidian docs"
+desc = "The Obsidian folder linked as docs/ in the focused project"
+none = "docs —"
+none_title = "No Obsidian folder linked here. Click to link one."
+
+[card]
+vault = "Vault"
+folder = "Folder"
+project = "Project"
+state = "State"
+actions = "Actions"
+
+[state]
+ok = "linked"
+broken = "Obsidian folder is missing"
+conflict = "docs/ was replaced by something else"
+
+[agents]
+where_folder = "the folder “{folder}” of the Obsidian vault “{vault}”"
+where_vault = "the whole Obsidian vault “{vault}”"
+body = """
+## Obsidian notes (`docs/`)
+
+`docs/` links to {where}. It holds notes about this project: requirements, decisions, context.
+
+- Before starting a task, look in `docs/` for notes on the topic and build on them.
+- You may add and edit notes: changes go straight to Obsidian. Write new notes in Markdown.
+- `[[Name]]` is an Obsidian wiki link to the file `Name.md` somewhere in the vault.
+- Do not delete, rename or replace `docs/` itself: the Tern plugin obsidian-docs manages the link.
+"""
+
+[modal]
+title = "Obsidian notes → {project}/docs"
+filter = "Filter folders…"
+filter_actions = "Filter actions…"
+hint = "↑↓ select · ⏎ run · Esc close"
+tree_hint = "Click selects · ▸ or double click opens · → ← open and close · ⏎ connect"
+empty = "Nothing matches"
+connect = "Connect"
+cancel = "Cancel"
+none = "Choose a folder"
+chosen = "docs/ → {path}"

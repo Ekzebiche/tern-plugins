@@ -1,0 +1,295 @@
+/* Tern's built-in icon set has no Obsidian mark, so the Files button and the widget
+   swap their stock glyph for icons/obsidian-mark.svg (the Obsidian logo as white facet
+   outlines). It is used as a mask filled with the text color, so it follows the
+   theme like Tern's own icons. */
+.ft-plugin[data-plugin='obsidian-docs'][data-id='docs'] svg {
+	display: none;
+}
+
+.ft-plugin[data-plugin='obsidian-docs'][data-id='docs']::before {
+	content: "";
+	display: block;
+	width: 16px;
+	height: 16px;
+	margin: auto;
+	background-color: currentColor;
+	mask-image: url(icons/obsidian-mark.svg);
+	mask-size: contain;
+	mask-repeat: no-repeat;
+	mask-position: center;
+}
+
+#widgetbar .wg[data-widget='obsidian-docs/docs'] .wg-ico svg {
+	display: none;
+}
+
+#widgetbar .wg[data-widget='obsidian-docs/docs'] .wg-ico {
+	min-width: 14px;
+	min-height: 14px;
+	background-color: currentColor;
+	mask-image: url(icons/obsidian-mark.svg);
+	mask-size: contain;
+	mask-repeat: no-repeat;
+	mask-position: center;
+}
+
+/* The centered picker (ui/picker.luau). Styles live here, in the global sheet,
+   because the overlay.modal slot does not apply an entry's scoped styles.
+   They copy Tern's command palette (.cmdk in palette.css) and read the same theme
+   tokens: --modal-fill and --modal-filter (liquid glass toward the theme's popover
+   color, solid --bg-6 under Increase Contrast), --modal-shadow, --modal-dim,
+   --row-cur, --l1 and the text steps. So the card follows the active theme. */
+.plugin-mount[data-plugin='obsidian-docs'] .od-wrap {
+	position: fixed;
+	left: 0;
+	top: 0;
+	right: 0;
+	bottom: 0;
+	z-index: 1000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--modal-dim, var(--dim));
+	backdrop-filter: var(--modal-dim-filter, none);
+	animation: fadeIn 0.18s var(--ease);
+}
+
+/* Centered in the window by the backdrop's flex, on whichever monitor it is. */
+.plugin-mount[data-plugin='obsidian-docs'] .od {
+	position: relative;
+	width: min(640px, calc(100vw - 48px));
+	max-height: 80vh;
+	display: flex;
+	flex-direction: column;
+	border-radius: 16px;
+	overflow: hidden;
+	background: var(--modal-fill);
+	backdrop-filter: var(--modal-filter);
+	box-shadow: var(--modal-shadow);
+	-stencil-backdrop-sense: auto;
+	animation: glassIn 0.28s var(--out);
+	color: var(--t1);
+	font-family: var(--sans);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-top {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 0 16px;
+	height: 56px;
+	flex: none;
+	border-bottom: 1px solid var(--l1);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-logo {
+	width: 18px;
+	height: 18px;
+	flex: none;
+	color: var(--t3);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-logo svg {
+	width: 100%;
+	height: 100%;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-q {
+	flex: 1;
+	min-width: 0;
+	height: 100%;
+	background: none;
+	border: 0;
+	font-size: 16px;
+	color: var(--t1);
+	letter-spacing: -0.01em;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-q::placeholder {
+	color: var(--t4);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-list {
+	max-height: min(420px, 56vh);
+	overflow: auto;
+	padding: 6px 8px 8px;
+	min-height: 0;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-group {
+	padding: 8px 10px 4px;
+	font-size: 12px;
+	font-weight: 550;
+	color: var(--t2);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-rows {
+	outline: none;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	height: 32px;
+	padding: 0 10px;
+	border-radius: 8px;
+	color: var(--t2);
+	font: 400 var(--fs-chrome) / var(--lh-chrome) var(--sans);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.sel {
+	background: var(--row-cur);
+	color: var(--t1);
+}
+
+/* Each level is indented one chevron's width more, so a folder's children line up under its name. */
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d1 {
+	padding-left: 28px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d2 {
+	padding-left: 46px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d3 {
+	padding-left: 64px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d4 {
+	padding-left: 82px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d5 {
+	padding-left: 100px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d6 {
+	padding-left: 118px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d7 {
+	padding-left: 136px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d8 {
+	padding-left: 154px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d9 {
+	padding-left: 172px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d10 {
+	padding-left: 190px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d11 {
+	padding-left: 208px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.d12 {
+	padding-left: 226px;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-chev {
+	width: 14px;
+	height: 14px;
+	display: grid;
+	place-items: center;
+	flex: none;
+	color: var(--t3);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-row.flat .od-chev {
+	display: none;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-ic {
+	width: 16px;
+	height: 16px;
+	display: grid;
+	place-items: center;
+	flex: none;
+	color: var(--t2);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-label {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-detail {
+	margin-left: 8px;
+	max-width: 45%;
+	color: var(--t3);
+	font: 12px var(--sans);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-empty {
+	padding: 36px 16px;
+	text-align: center;
+	color: var(--t3);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-empty.off {
+	display: none;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-foot {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+	height: 42px;
+	flex: none;
+	padding: 0 16px;
+	border-top: 1px solid var(--l1);
+	font-size: var(--fs-meta);
+	color: var(--t3);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-chosen {
+	flex: 1;
+	min-width: 0;
+	color: var(--t2);
+	font-family: var(--mono);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-chosen.muted {
+	color: var(--t3);
+	font-family: var(--sans);
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-hint {
+	flex: none;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: none;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-actions.off,
+.plugin-mount[data-plugin='obsidian-docs'] .btn.off {
+	display: none;
+}
+
+.plugin-mount[data-plugin='obsidian-docs'] .od-key {
+	opacity: 0.7;
+	margin-left: 4px;
+}

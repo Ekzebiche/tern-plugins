@@ -1,0 +1,16 @@
+schema = 1
+id = "obsidian-docs"
+name = "Obsidian Docs"
+version = "0.1.0"
+description = "Links a folder of an Obsidian vault into the project as docs/, so agents read and edit the notes."
+icon = "note"
+window = "window.luau"
+styles = ["obsidian-docs.css"]
+
+# The centered picker, mounted by the window entry in the overlay.modal slot.
+[ui.picker]
+entry = "ui/picker.luau"
+
+[l10n.ru]
+name = "Obsidian Docs"
+description = "Подключает папку хранилища Obsidian к проекту как docs/, чтобы агенты читали и правили заметки."

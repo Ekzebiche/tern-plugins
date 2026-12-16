@@ -1,0 +1,94 @@
+[cmd]
+menu = "Obsidian docs: заметки проекта…"
+link = "Подключить папку Obsidian как docs/…"
+change = "Сменить папку Obsidian…"
+unlink = "Отключить папку Obsidian от docs/"
+open = "Открыть заметки проекта в Obsidian"
+
+[files]
+button = "Заметки Obsidian в docs/"
+
+[pick]
+actions = "docs/ → {folder} · {project}"
+
+[act]
+open = "Открыть в Obsidian"
+change = "Сменить папку…"
+unlink = "Отключить"
+unlink_detail = "Удаляет ссылку docs/, заметки остаются в Obsidian"
+open_short = "Открыть"
+change_short = "Сменить"
+unlink_short = "Отключить"
+
+[toast]
+linked = "docs/ → {folder}"
+linked_sub = "Агенты видят заметки в {path}"
+unlinked = "Папка Obsidian отключена"
+restored = "Ссылка docs/ восстановлена"
+
+[err]
+no_project = "Не найдена папка проекта"
+no_project_sub = "Перейдите в панель внутри папки проекта или откройте её в Files."
+not_local = "Папка не на этом компьютере"
+no_vaults = "Хранилища Obsidian не найдены"
+no_vaults_sub = "Откройте хранилище в Obsidian хотя бы раз и повторите."
+docs_taken = "В проекте уже есть docs/"
+docs_taken_sub = "{path} — обычная папка или файл, а не ссылка на Obsidian. Переименуйте или удалите её, чтобы подключить заметки."
+docs_foreign = "docs/ уже ссылается в другое место"
+docs_foreign_sub = "Ссылка ведёт в {target}, вне хранилищ Obsidian. Удалите её, чтобы подключить заметки."
+ln = "Не удалось создать docs/"
+rm = "Не удалось удалить docs/"
+list = "Не удалось прочитать папку"
+open = "Не удалось открыть Obsidian"
+picker = "Окно выбора не открылось"
+not_linked = "К проекту не подключена папка Obsidian"
+not_linked_sub = "Сначала выполните «Подключить папку Obsidian как docs/…»."
+
+[warn]
+agents = "AGENTS.md не обновлён"
+not_ours = "docs/ не тронута"
+not_ours_sub = "{path} — не ссылка на Obsidian, созданная этим плагином."
+
+[widget]
+name = "Obsidian docs"
+desc = "Папка Obsidian, подключённая как docs/ в текущем проекте"
+none = "docs —"
+none_title = "Папка Obsidian не подключена. Нажмите, чтобы подключить."
+
+[card]
+vault = "Хранилище"
+folder = "Папка"
+project = "Проект"
+state = "Состояние"
+actions = "Действия"
+
+[state]
+ok = "подключена"
+broken = "папка в Obsidian пропала"
+conflict = "docs/ заменили чем-то другим"
+
+[agents]
+where_folder = "папку «{folder}» хранилища Obsidian «{vault}»"
+where_vault = "всё хранилище Obsidian «{vault}»"
+body = """
+## Заметки Obsidian (`docs/`)
+
+`docs/` — ссылка на {where}. В ней заметки по этому проекту: требования, решения, контекст.
+
+- Прежде чем браться за задачу, найди в `docs/` заметки по теме и опирайся на них.
+- Заметки можно дополнять и исправлять: правки сразу попадают в Obsidian. Новые заметки пиши в Markdown.
+- `[[Имя]]` — вики-ссылка Obsidian на файл `Имя.md` где-то в хранилище.
+- Не удаляй, не переименовывай и не заменяй саму `docs/`: ссылкой управляет плагин Tern obsidian-docs.
+"""
+
+[modal]
+title = "Заметки Obsidian → {project}/docs"
+filter = "Фильтр папок…"
+filter_actions = "Фильтр действий…"
+hint = "↑↓ выбор · ⏎ выполнить · Esc закрыть"
+tree_hint = "Клик выделяет · ▸ или двойной клик раскрывает · → ← раскрыть и свернуть · ⏎ подключить"
+empty = "Ничего не найдено"
+connect = "Подключить"
+cancel = "Отмена"
+none = "Выберите папку"
+chosen = "docs/ → {path}"
