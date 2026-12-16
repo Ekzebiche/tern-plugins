@@ -430,8 +430,12 @@ local function context_rows(s: any, opts: Opts): { Node }
 		table.insert(rows, bar_row("ctx", t("Context", "Contexto"), used :: number, used :: number, pct(used :: number), amount, title))
 	end
 	local share, warmth, text, title = cache_of(s, opts.now_ms)
+	if share == nil and s.idle then
+		-- No session yet: the bar stays empty so the block keeps its shape.
+		share, warmth, text, title = 0, 0, "—", t("prompt cache: no Claude Code session yet", "cache do prompt: ainda nenhuma sessão do Claude Code")
+	end
 	if share then
-		local ttl_note = if tonumber(s.ttl_ms) == 3600000 then "TTL 1h" else "TTL 5m"
+		local ttl_note = if s.idle then nil elseif tonumber(s.ttl_ms) == 3600000 then "TTL 1h" else "TTL 5m"
 		table.insert(rows, bar_row("cache", t("Cache", "Cache"), share :: number, warmth, text or "", ttl_note, title))
 	end
 	-- The session's tokens so far, in and out, one line split in two halves.
@@ -512,9 +516,6 @@ local function context_card(list: { any }, opts: Opts): Node?
 			table.insert(others, s)
 		end
 	end
-	if main == nil and #others == 0 then
-		return nil
-	end
 	local sub = if main
 		then tostring(main.name or "") .. (if login_count > 1 then " · " .. tostring(main.login or "") else "")
 		else t("no Claude Code session in this tab", "nenhuma sessão do Claude Code nesta aba")
@@ -529,11 +530,17 @@ local function context_card(list: { any }, opts: Opts): Node?
 	}
 	if main then
 		table.insert(kids, el("div", { class = "ail-rows", key = "main:" .. tostring(main.key) }, context_rows(main, opts)))
+	else
+		-- No session in this tab (or none at all, before the first `claude`
+		-- of the day): the same bars at zero, so the block does not come and go.
+		-- No model to ask yet: 1M, the window of the current models.
+		local idle = { idle = true, used = 0, tokens = 0, limit = 1000000, sent = 0, received = 0 }
+		table.insert(kids, el("div", { class = "ail-rows", key = "main:idle" }, context_rows(idle, opts)))
 	end
 	-- The column keeps to a few; the tab shows them all.
 	local room = if opts.layout == "dashboard" then #others
 		elseif opts.strip then math.min(#others, 2)
-		else math.min(#others, if main then 3 else 5)
+		else math.min(#others, 3)
 	if room > 0 then
 		local lines: { Node } = {}
 		for i = 1, room do
@@ -680,7 +687,7 @@ function view.body(snap: model.Snapshot?, opts: Opts): Node
 	end
 	-- The context block comes first: it is about the tab in front.
 	local sessions = opts.sessions
-	if sessions and #sessions > 0 and opts.only == nil and (opts.layout == "panel" or opts.layout == "dashboard") then
+	if sessions and opts.only == nil and (opts.layout == "panel" or opts.layout == "dashboard") then
 		local card = context_card(sessions, opts)
 		if card then
 			table.insert(cards, 1, card :: Node)
